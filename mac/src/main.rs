@@ -131,6 +131,8 @@ pub(crate) struct Root {
     /// 作成のシートで名前を付けているもの（"playlist"・"folder"）
     pub(crate) create_kind: Option<&'static str>,
     pub(crate) create_input: Entity<ui::input::TextInput>,
+    /// フィードのカードのアルバム（曲数・曲名・出た日・ライブラリにあるか）。None は読み中
+    pub(crate) feed_pages: std::collections::HashMap<String, Option<model::Page>>,
     /// クロスフェードをオンに戻したときの秒
     pub(crate) xf_last: u8,
     /// 窓を閉じても再生を続けるか（設定で変えたらすぐ効く）
@@ -205,7 +207,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), art_pending: Default::default(), lyrics: None, queue_for: String::new(), queue: None, queue_edit: false, qdrag: None, timer: Default::default(), timer_task: None, devices: None, dev_busy: None, dev_failed: None, about: None, next_up: None, lyrics_open: false, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), menu_info: None, menu_go: None, menu_lib: None, create_kind: None, create_input, xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), art_pending: Default::default(), lyrics: None, queue_for: String::new(), queue: None, queue_edit: false, qdrag: None, timer: Default::default(), timer_task: None, devices: None, dev_busy: None, dev_failed: None, about: None, next_up: None, lyrics_open: false, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), menu_info: None, menu_go: None, menu_lib: None, create_kind: None, create_input, feed_pages: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -448,6 +450,41 @@ impl Root {
         if sh == ui::sheet::Sheet::Queue { self.queue_edit = false; self.load_queue(cx); }
         if sh == ui::sheet::Sheet::Devices && self.sheet != Some(sh.clone()) { self.dev_failed = None; self.poll_devices(cx); }
         self.sheet = Some(sh);
+        cx.notify();
+    }
+
+    /// 見えているフィードのカードのアルバムを読む（読んだもの・読み中のものは何もしない）
+    // shortcut: 新着は一覧の全部を一度に読む。多くて重いなら、見えている所だけにする
+    fn want_feed(&mut self, cx: &mut Context<Self>) {
+        let feed = if self.facet.is_empty() { self.home.as_ref() } else { self.feeds.get(&self.facet) };
+        let mut uris: Vec<String> = if self.nav.top().is_none() && self.nav.tab == Tab::Home {
+            feed.map(|h| h.shelves.iter().filter(|s| s.feed).filter_map(|s| s.items.first()).map(|c| c.uri.clone()).collect()).unwrap_or_default()
+        } else { vec![] };
+        if self.nav.top() == Some("app:news") { uris.extend(self.news.get(self.news_type).into_iter().flatten().map(|c| c.uri.clone())); }
+        for u in uris.into_iter().filter(|u| u.starts_with("spotify:album:")) {
+            if self.feed_pages.contains_key(&u) { continue; }
+            self.feed_pages.insert(u.clone(), None);
+            let f = api::page(&self.bridge, &u);
+            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                let r = f.await;
+                let _ = this.update(cx, |this, cx| match r {
+                    Ok(p) => { this.feed_pages.insert(u, Some(p)); cx.notify(); }
+                    Err(e) => note(&this.log, "bridge.error", &format!("feed {e:?}")),
+                });
+            }).detach();
+        }
+    }
+
+    /// フィードのカードの＋／✓。表示を先に替え、失敗したら戻す
+    pub(crate) fn feed_follow(&mut self, uri: &str, on: bool, cx: &mut Context<Self>) {
+        let set = |this: &mut Self, v: bool| if let Some(Some(p)) = this.feed_pages.get_mut(uri) { p.saved = v; };
+        set(self, on);
+        let (u, f) = (uri.to_string(), api::follow(&self.bridge, uri, on));
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if let Err(e) = f.await {
+                let _ = this.update(cx, |this, cx| { note(&this.log, "bridge.error", &format!("follow {e:?}")); if let Some(Some(p)) = this.feed_pages.get_mut(&u) { p.saved = !on; } cx.notify(); });
+            }
+        }).detach();
         cx.notify();
     }
 
@@ -869,6 +906,7 @@ impl Render for Root {
             // キューを開いているあいだに曲が変わったら読み直す
             if self.sheet == Some(ui::sheet::Sheet::Queue) && self.queue_for != uri { self.load_queue(cx); }
         }
+        self.want_feed(cx);
         // ログインしていないあいだは WebView を窓いっぱいに出し、ログインできたら 1×1 にして隠す
         let web = if web_hidden(self.logged_in, &self.host) {
             div().absolute().top_0().left_0().size(px(1.)).child(self.web.view.clone())

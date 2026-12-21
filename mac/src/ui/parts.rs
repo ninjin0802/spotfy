@@ -1,8 +1,10 @@
 // 画面の共通の部品（Android の Components.kt と、HomeScreen.kt の ShelfRow・Screens.kt の TrackRow）
 use crate::Root;
-use crate::model::{Shelf, Track};
+use crate::model::{Card, Shelf, Track};
+use crate::i18n::tr;
+use crate::icons::icon;
 use crate::theme::Colors;
-use gpui::{Animation, AnimationExt as _, AnyElement, Context, ElementId, FontWeight, SharedString, div, img, prelude::*, px, rgb};
+use gpui::{Animation, AnimationExt as _, AnyElement, Context, ElementId, FontWeight, SharedString, div, img, prelude::*, px, rgb, rgba};
 use std::time::Duration;
 
 /// m:ss
@@ -84,6 +86,59 @@ pub fn track_row(key: &str, t: &Track, index: Option<usize>, current: bool, like
         .into_any_element()
 }
 
+/// フィードのカード（Android の FeedCard）：ジャケット・名前・アルバムなら曲数と曲名と出た日、プレビュー、＋／✓、再生、⋮
+pub fn feed_card(key: &str, card: &Card, title: &str, root: &Root, cx: &mut Context<Root>) -> AnyElement {
+    let c = root.colors;
+    let album = card.uri.starts_with("spotify:album:");
+    let page = root.feed_pages.get(&card.uri).and_then(|p| p.as_ref());
+    let saved = page.is_some_and(|p| p.saved);
+    let (today, _) = root.today();
+    let sub = if album {
+        let when = page.map(|p| crate::days::ago(&p.date, today)).filter(|a| !a.is_empty());
+        card.title.clone() + &when.map(|a| format!(" • {a}")).unwrap_or_default()
+    } else { card.subtitle.clone() };
+    let n = page.map_or(1, |p| p.tracks.len());
+    let preview = if !album { tr("エピソードのプレビュー", "Episode preview") } else if n <= 1 || card.kind == "single" { tr("シングルをプレビュー", "Preview single") } else { tr("アルバムをプレビュー", "Preview album") };
+    let id = |s: &str| ElementId::from(SharedString::from(format!("{key}-{s}")));
+    let (u_open, u_play, u_play2, u_follow) = (card.uri.clone(), card.uri.clone(), card.uri.clone(), card.uri.clone());
+    let target = crate::ui::menu::MenuTarget::Page { uri: card.uri.clone(), title: card.title.clone(), subtitle: card.subtitle.clone(), image: card.image.clone(), artist_uri: String::new(), artist: card.subtitle.clone() };
+    let play = move |u: String| move |this: &mut Root, _: &gpui::ClickEvent, _: &mut gpui::Window, cx: &mut Context<Root>| { cx.stop_propagation(); this.run(crate::api::play(&this.bridge, &u, None), "play", cx, |_, _, _| {}); };
+    div().flex().flex_col().px_4().pt_4()
+        .when(!title.is_empty(), |d| d.child(div().pt_2().pb_3().text_size(px(22.)).font_weight(FontWeight::BOLD).child(title.to_string())))
+        .child(div().id(id("card")).w_full().rounded(px(8.)).bg(rgb(feed_bg(&card.color).unwrap_or(c.card2))).p_4().flex().flex_col().cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| this.open(&u_open, cx)))
+            .child(div().flex()
+                .child(cover(&card.image, 88., false, c))
+                .child(div().flex_1().min_w_0().pl_4().pt_1().flex().flex_col()
+                    .child(div().text_size(px(15.)).font_weight(FontWeight::BOLD).text_color(rgb(0xFFFFFF)).line_clamp(2).child(if album { card.subtitle.clone() } else { card.title.clone() }))
+                    .child(div().pt(px(2.)).text_size(px(15.)).text_color(rgba(0xFFFFFFB3)).line_clamp(2).child(sub)))
+                .child(div().id(id("more")).size(px(32.)).flex().items_center().justify_center().cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| { cx.stop_propagation(); this.open_menu(target.clone(), cx); }))
+                    .child(icon("more").size(px(18.)).text_color(rgb(0xFFFFFF)))))
+            .when_some(page.filter(|p| !p.tracks.is_empty()), |d, p| d.child(div().pt_5().text_size(px(14.)).text_color(rgba(0xFFFFFFB3)).line_clamp(2)
+                .child(format!("{} • {}", crate::i18n::songs(p.tracks.len()), p.tracks.iter().map(|t| t.title.as_str()).collect::<Vec<_>>().join(" • ")))))
+            .child(div().w_full().pt_3().flex().items_center()
+                .child(div().id(id("preview")).pl_3().pr_4().py(px(9.)).rounded_full().bg(rgba(0x00000022)).flex().items_center().gap_2().cursor_pointer()
+                    .on_click(cx.listener(play(u_play)))
+                    .child(icon("feed/mute").size(px(24.)).text_color(rgba(0xFFFFFF66)))
+                    .child(div().text_size(px(14.)).text_color(rgba(0xFFFFFF80)).child(preview)))
+                .child(div().flex_1())
+                .child(div().id(id("follow")).size(px(44.)).flex().items_center().justify_center().cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| { cx.stop_propagation(); this.feed_follow(&u_follow, !saved, cx); }))
+                    .child(icon(if saved { "check" } else { "add" }).size(px(28.)).text_color(rgb(if saved { c.accent } else { 0xFFFFFF }))))
+                .child(div().id(id("play")).ml_3().size(px(42.)).rounded_full().bg(rgb(0xFFFFFF)).flex().items_center().justify_center().cursor_pointer()
+                    .on_click(cx.listener(play(u_play2)))
+                    .child(icon("play").size(px(22.)).text_color(rgb(0x000000))))))
+        .into_any_element()
+}
+
+/// フィードのカードの地：ジャケットの濃い色をさらに 0.62 倍に暗くした色（公式アプリと同じ見え方）
+pub fn feed_bg(color: &str) -> Option<u32> {
+    let v = hex(color)?;
+    let f = |sh: u32| (((v >> sh) & 0xFF) as f32 * 0.62).round() as u32;
+    Some(f(16) << 16 | f(8) << 8 | f(0))
+}
+
 /// "#RRGGBB"・"RRGGBB" の色。読めなければ None
 pub fn hex(s: &str) -> Option<u32> {
     let h = s.trim_start_matches('#');
@@ -110,5 +165,12 @@ mod tests {
         assert_eq!(fmt_time(61_000), "1:01");
         assert_eq!(fmt_time(59_999), "0:59");
         assert_eq!(fmt_time(3_600_000), "60:00");
+    }
+
+    #[test]
+    fn feed_bg_darkens() {
+        assert_eq!(feed_bg("#808080"), Some(0x4F4F4F));
+        assert_eq!(feed_bg("#FFFFFF"), Some(0x9E9E9E));
+        assert_eq!(feed_bg(""), None);
     }
 }

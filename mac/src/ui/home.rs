@@ -2,7 +2,7 @@
 use crate::Root;
 use crate::i18n::tr;
 use crate::model::{Chip, HomeFeed};
-use crate::ui::parts::{chip, cover, loading_dots, placeholder, shelf_row};
+use crate::ui::parts::{chip, cover, feed_card, loading_dots, placeholder, shelf_row};
 use gpui::{AnyElement, Context, ElementId, FontWeight, SharedString, div, prelude::*, px, rgb};
 
 /// フォロー中のポッドキャストのチップ（このときは「最新エピソード」）
@@ -85,7 +85,10 @@ fn feed_body(h: &HomeFeed, facet: &str, root: &Root, cx: &mut Context<Root>) -> 
         .when_some(headline, |d, t| d.child(div().px_4().mt_6().text_size(px(22.)).font_weight(FontWeight::BOLD).child(t)))
         .when_some(empty, |d, e| d.child(e))
         .when_some(shows, |d, s| d.child(s))
-        .children(h.shelves.iter().enumerate().map(|(i, s)| shelf_row(&format!("home-{facet}-{i}"), s, c, cx)))
+        .children(h.shelves.iter().enumerate().map(|(i, s)| {
+            let key = format!("home-{facet}-{i}");
+            match s.items.first() { Some(card) if s.feed => feed_card(&key, card, &s.title, root, cx), _ => shelf_row(&key, s, c, cx) }
+        }))
         .into_any_element()
 }
 

@@ -66,9 +66,8 @@ pub fn whats_new(root: &Root, cx: &mut Context<Root>) -> AnyElement {
         None if root.failed.contains(&key) => placeholder(tr("読み込めませんでした", "Couldn't load"), c),
         None => loading_dots(c, 300.),
         Some(l) if l.is_empty() => placeholder(tr("フォロー中のアーティストや番組の新着はまだありません", "No new releases from artists and shows you follow yet"), c),
-        // shortcut: 1 行の並び。Task 13 でフィードのカード（feed_card）に替える
         Some(l) => div().id("news-scroll").flex_1().min_h_0().overflow_y_scroll().pb(px(40.))
-            .children(l.iter().map(|card: &Card| row(format!("news-{}", card.uri), cover(&card.image, 56., card.round, c), &card.title, card.subtitle.clone(), c, card.uri.clone(), cx)))
+            .children(l.iter().map(|card: &Card| crate::ui::parts::feed_card(&format!("news-{}", card.uri), card, "", root, cx)))
             .into_any_element(),
     };
     div().size_full().flex().flex_col().bg(rgb(c.bg))
