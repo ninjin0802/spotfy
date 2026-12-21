@@ -11,6 +11,7 @@ mod library_view;
 mod log;
 mod page;
 mod seek;
+mod settings;
 mod store;
 mod theme;
 mod toast;
@@ -44,7 +45,7 @@ const PROBE: &str = r#"if (location.host === 'open.spotify.com' && window.top ==
   }, 5000);
 }"#;
 
-actions!(spotfy, [Quit, HideApp, TogglePlay, Back, Find, Undo, Redo, Cut, Copy, Paste, SelectAll]);
+actions!(spotfy, [Quit, HideApp, TogglePlay, Back, Find, OpenSettings, Undo, Redo, Cut, Copy, Paste, SelectAll]);
 
 pub(crate) struct Root {
     log: Arc<Log>,
@@ -79,6 +80,12 @@ pub(crate) struct Root {
     pub(crate) seek_bounds: Rc<std::cell::Cell<gpui::Bounds<gpui::Pixels>>>,
     /// 読み込みに失敗したもの（"home"・ページの URI など）
     pub(crate) failed: std::collections::HashSet<String>,
+    /// 設定の音質の画面で出す、いま再生中のビットレート（読むまで None）
+    pub(crate) bitrate: Option<i64>,
+    /// クロスフェードをオンに戻したときの秒
+    pub(crate) xf_last: u8,
+    /// 窓を閉じても再生を続けるか（設定で変えたらすぐ効く）
+    background: Rc<std::cell::Cell<bool>>,
     _tasks: Vec<Task<()>>,
 }
 
@@ -125,10 +132,10 @@ impl Root {
         });
         let colors = theme::classic(&store.get("accent", "green"), store.get("amoled", "false") == "true");
         // 窓を閉じても終わらず、アプリを隠すだけ（Dock のアイコンで戻る）。background がオフなら一時停止する
-        let background = store.get("background", "true") != "false";
-        let (b, l) = (bridge.clone(), log.clone());
+        let background = Rc::new(std::cell::Cell::new(store.get("background", "true") != "false"));
+        let (b, l, bg) = (bridge.clone(), log.clone(), background.clone());
         window.on_window_should_close(cx, move |_, cx| {
-            if !background { call(&b, &l, "pause", cx); }
+            if !bg.get() { call(&b, &l, "pause", cx); }
             cx.hide();
             false
         });
@@ -145,7 +152,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -163,7 +170,7 @@ impl Root {
             return;
         }
         match self.bridge.on_message(msg) {
-            Some(PageEvent::Ready) => { self.ready = true; note(&self.log, "bridge.ready", ""); self.refresh(cx); cx.notify(); }
+            Some(PageEvent::Ready) => { self.ready = true; note(&self.log, "bridge.ready", ""); self.apply_playback(cx); self.refresh(cx); cx.notify(); }
             Some(PageEvent::State(s)) => {
                 // 次の起動ですぐ出せるよう、曲が変わったときだけ覚える（一時停止として）
                 if s.has && self.state.as_ref().is_none_or(|o| o.uri != s.uri) { let _ = self.store.cache_set("player", &s.cache_json()); }
@@ -362,7 +369,7 @@ impl Root {
     }
 
     /// 戻る（⌘[・Esc・マウスの戻る）。シート → 全画面プレーヤー → …。ライブラリ内の検索を開いていれば、ページより後に閉じる
-    fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.sheet.take().is_some() { cx.notify(); return; }
         let lib_query = !self.nav.player_open && self.nav.tab == Tab::Library && self.nav.top().is_none() && self.lib.query.take().is_some();
         let page = !self.nav.player_open && self.nav.top().is_some();
@@ -386,6 +393,64 @@ impl Root {
         cx.notify();
     }
 
+    pub(crate) fn setting(&self, name: &str, fallback: &str) -> String { self.store.get(name, fallback) }
+
+    /// 設定を変える。ページ（shim.js）にも知らせ、すぐ効くものは当てる
+    pub(crate) fn set_setting(&mut self, name: &str, value: &str, cx: &mut Context<Self>) {
+        if let Err(e) = self.store.set(name, value) { note(&self.log, "settings.save", &e.to_string()); }
+        let js = serde_json::json!([name, value]);
+        self.web.eval(&format!("window.__native && __native.applySetting && __native.applySetting.apply(null, {js})"));
+        match name {
+            "gapless" | "crossfade" | "quality" => self.apply_playback(cx),
+            "accent" | "amoled" => self.colors = theme::classic(&self.setting("accent", "green"), self.setting("amoled", "false") == "true"),
+            "lang" => i18n::set_lang(value),
+            "background" => self.background.set(value != "false"),
+            _ => {}
+        }
+        if name == "quality" { self.read_bitrate(cx); }
+        cx.notify();
+    }
+
+    /// 再生の設定を橋に当てる（準備ができたときと、設定を変えたとき。Android の MainActivity と同じ）
+    fn apply_playback(&mut self, cx: &mut Context<Self>) {
+        if !self.ready { return; }
+        let on = self.setting("gapless", "true") == "true";
+        let sec = settings::crossfade_value(&self.setting("crossfade", "0"));
+        let level = self.setting("quality", "auto");
+        self.run(api::act(&self.bridge, "gapless", serde_json::json!({"on": on})), "gapless", cx, |_, _, _| {});
+        self.run(api::act(&self.bridge, "crossfade", serde_json::json!({"sec": sec})), "crossfade", cx, |_, _, _| {});
+        self.run(api::act(&self.bridge, "quality", serde_json::json!({"level": level})), "quality", cx, |_, _, _| {});
+    }
+
+    fn read_bitrate(&mut self, cx: &mut Context<Self>) {
+        self.bitrate = None;
+        self.run(api::act(&self.bridge, "bitrate", serde_json::json!({})), "bitrate", cx, |this, v, _| this.bitrate = Some(v.as_i64().unwrap_or(0)));
+    }
+
+    /// 設定を開く（page が "" なら一覧）。開いている設定の上に同じものは積まない
+    pub(crate) fn open_settings(&mut self, page: &str, cx: &mut Context<Self>) {
+        let uri = if page.is_empty() { "app:settings".to_string() } else { format!("app:settings:{page}") };
+        if self.nav.top() != Some(uri.as_str()) { self.nav.open(&uri); }
+        if page == "quality" { self.read_bitrate(cx); }
+        cx.notify();
+    }
+
+    /// shortcut: 名前は段階 3 の Task 3（アバター）で読む。それまでは空
+    pub(crate) fn user_name(&self) -> String { String::new() }
+
+    /// WebKit のデータ（Cookie など）を消して、ログインの画面を出す
+    pub(crate) fn logout(&mut self, cx: &mut Context<Self>) {
+        note(&self.log, "account.logout", "");
+        self.web.logout();
+        self.logged_in = Some(false);
+        self.nav = Nav::default();
+        cx.notify();
+    }
+
+    pub(crate) fn reveal_log(&self) {
+        let _ = std::process::Command::new("open").arg("-R").arg(self.log.path()).spawn();
+    }
+
     pub(crate) fn todo(&self, what: &str) { note(&self.log, "ui.todo", what); }
 }
 
@@ -406,6 +471,7 @@ impl Render for Root {
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &TogglePlay, _, cx| this.toggle_play(cx)))
             .on_action(cx.listener(|this, _: &Back, window, cx| this.go_back(window, cx)))
+            .on_action(cx.listener(|this, _: &OpenSettings, _, cx| this.open_settings("", cx)))
             .on_action(cx.listener(|this, _: &Find, window, cx| { this.nav.select(Tab::Search); this.start_typing(window, cx); }))
             .on_mouse_down(gpui::MouseButton::Navigate(gpui::NavigationDirection::Back), cx.listener(|this, _, window, cx| this.go_back(window, cx)))
             .child(div().flex_1().min_h_0().flex()
@@ -471,6 +537,7 @@ fn main() {
             KeyBinding::new("cmd-[", Back, None),
             KeyBinding::new("escape", Back, None),
             KeyBinding::new("cmd-f", Find, None),
+            KeyBinding::new("cmd-,", OpenSettings, None),
             KeyBinding::new("cmd-z", Undo, None),
             KeyBinding::new("cmd-shift-z", Redo, None),
             KeyBinding::new("cmd-x", Cut, None),
@@ -479,6 +546,8 @@ fn main() {
             KeyBinding::new("cmd-a", SelectAll, None),
         ]);
         cx.set_menus([Menu::new("spotfy").items([
+            MenuItem::action("設定…", OpenSettings),
+            MenuItem::separator(),
             MenuItem::action("spotfy を隠す", HideApp),
             MenuItem::separator(),
             MenuItem::action("spotfy を終了", Quit),

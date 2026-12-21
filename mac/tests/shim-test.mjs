@@ -111,6 +111,15 @@ const tests = {
     p.window.__native.send({ type: 'meta', title: 'T', artist: '', album: '', art: '', playing: true, pos: 0, dur: 1000 });
     assert.deepEqual([...p.nativeSession.set].sort(), ['nexttrack', 'pause', 'play', 'previoustrack', 'seekto']);
   },
+  async setting_updates_live() {
+    const p = page();
+    const before = p.posted.length;
+    p.shimNative.applySetting('adblock', 'true');
+    assert.equal(p.shimNative.getSetting('adblock', 'x'), 'true');
+    p.shimNative.applySetting('crossfade', '5');
+    assert.equal(p.shimNative.getSetting('crossfade', '0'), '5');
+    assert.equal(p.posted.length, before, 'アプリへは送り返さない');
+  },
   async webkit_session_actions() {
     const p = page();
     const h = p.nativeSession.handlers;

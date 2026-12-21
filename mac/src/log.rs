@@ -16,6 +16,8 @@ pub struct Log {
 }
 
 impl Log {
+    pub fn path(&self) -> &std::path::Path { &self.path }
+
     pub fn open(dir: &Path) -> Log {
         Log::with_limit(dir, MAX_BYTES)
     }

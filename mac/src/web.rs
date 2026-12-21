@@ -103,6 +103,23 @@ impl Web {
         u.and_then(|u| u.absoluteString()).map(|s| s.to_string())
     }
 
+    /// サイトのデータを全部消してから、ログインのページを開く
+    pub fn logout(&self) {
+        let web = self.obj.clone();
+        let done = RcBlock::new(move || {
+            if let Some(u) = NSURL::URLWithString(&NSString::from_str(LOGIN_URL)) {
+                // SAFETY: WKWebView の loadRequest:（completionHandler はメインスレッドで呼ばれる）
+                let _: *mut AnyObject = unsafe { msg_send![&*web, loadRequest: &*NSURLRequest::requestWithURL(&u)] };
+            }
+        });
+        // SAFETY: WKWebsiteDataStore の removeDataOfTypes:modifiedSince:completionHandler:
+        unsafe {
+            let types: Retained<AnyObject> = msg_send![class!(WKWebsiteDataStore), allWebsiteDataTypes];
+            let since: Retained<AnyObject> = msg_send![class!(NSDate), distantPast];
+            let _: () = msg_send![&*self.store, removeDataOfTypes: &*types, modifiedSince: &*since, completionHandler: &*done];
+        }
+    }
+
     /// Spotify のログインの Cookie（sp_dc）があるか。値は読まない
     pub fn is_logged_in(&self) -> oneshot::Receiver<bool> {
         let (tx, rx) = oneshot::channel();

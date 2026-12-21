@@ -42,6 +42,8 @@
     send: send,
     setPlaying: function (playing) { send({ type: 'playing', value: playing }); },
     setSetting: function (name, value) { settings[name] = value; send({ type: 'setting', name: name, value: value }); },
+    // アプリの設定画面で変えた値を、送り返さずに受け取る
+    applySetting: function (name, value) { settings[name] = value; },
     getSetting: function (name, fallback) {
       if (name === 'deviceName') return window.__macDeviceName || fallback;
       return name in settings ? settings[name] : fallback;
