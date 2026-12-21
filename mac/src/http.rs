@@ -29,6 +29,12 @@ fn fetch(url: &str) -> anyhow::Result<Vec<u8>> {
     Ok(read_limited(resp.into_body().into_reader(), MAX_BYTES)?)
 }
 
+/// 置き場の中の画像だけ読む（ジャケットの色を出すため）
+pub fn fetch_image(url: &str) -> anyhow::Result<Vec<u8>> {
+    if !allowed(url) { anyhow::bail!("読まない URL"); }
+    fetch(url)
+}
+
 pub struct ImageClient;
 
 impl HttpClient for ImageClient {

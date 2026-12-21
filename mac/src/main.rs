@@ -1,5 +1,6 @@
 // spotfy の Mac 版。見えない WKWebView で Spotify Web Player を動かし、画面は gpui で描く
 mod api;
+mod art_color;
 mod bridge;
 mod days;
 mod debounce;
@@ -95,6 +96,9 @@ pub(crate) struct Root {
     pub(crate) follow_on: std::collections::HashMap<String, bool>,
     pub(crate) profile_input: Entity<ui::input::TextInput>,
     pub(crate) saving: bool,
+    /// ジャケットの色（画像の URL → 色）。読んでいる途中は入れない
+    art: std::collections::HashMap<String, u32>,
+    art_pending: std::collections::HashSet<String>,
     /// クロスフェードをオンに戻したときの秒
     pub(crate) xf_last: u8,
     /// 窓を閉じても再生を続けるか（設定で変えたらすぐ効く）
@@ -167,7 +171,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), art_pending: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -272,7 +276,7 @@ impl Root {
     /// ページを読む。覚えていれば先に出ていて、裏で差し替える
     pub(crate) fn load_page(&mut self, uri: &str, cx: &mut Context<Self>) {
         let u = uri.to_string();
-        self.run(api::page(&self.bridge, uri), uri, cx, move |this, p, _| this.pages.put_as(&u, p));
+        self.run(api::page(&self.bridge, uri), uri, cx, move |this, p, cx| { this.want_art(&p.image, cx); this.pages.put_as(&u, p); });
     }
 
     /// ホームのチップを替える。覚えていなければ読む
@@ -477,7 +481,7 @@ impl Root {
     pub(crate) fn open_profile(&mut self, id: &str, cx: &mut Context<Self>) {
         self.nav.open(&format!("app:profile:{id}"));
         let key = id.to_string();
-        self.run(api::profile(&self.bridge, (!id.is_empty()).then_some(id)), &format!("profile:{id}"), cx, move |this, p, _| { this.profiles.insert(key, p); });
+        self.run(api::profile(&self.bridge, (!id.is_empty()).then_some(id)), &format!("profile:{id}"), cx, move |this, p, cx| { this.want_art(&p.image, cx); this.profiles.insert(key, p); });
         cx.notify();
     }
 
@@ -528,6 +532,28 @@ impl Root {
         cx.notify();
     }
 
+    /// ジャケットの色。まだなら灰色
+    pub(crate) fn art_of(&self, url: &str) -> u32 { self.art.get(url).copied().unwrap_or(0x3A3A3A) }
+
+    /// ジャケットの色を裏で読む（読み終えたら描き直す）
+    pub(crate) fn want_art(&mut self, url: &str, cx: &mut Context<Self>) {
+        if url.is_empty() || self.art.contains_key(url) || !self.art_pending.insert(url.to_string()) { return; }
+        let (u, (tx, rx)) = (url.to_string(), futures::channel::oneshot::channel());
+        let u2 = u.clone();
+        std::thread::spawn(move || { let _ = tx.send(art_color::of_url(&u2)); });
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let r = rx.await;
+            let _ = this.update(cx, |this, cx| {
+                this.art_pending.remove(&u);
+                match r {
+                    Ok(Ok(c)) => { this.art.insert(u, c); cx.notify(); }
+                    Ok(Err(e)) => note(&this.log, "art.error", &e.to_string()),
+                    Err(_) => {}
+                }
+            });
+        }).detach();
+    }
+
     pub(crate) fn user_name(&self) -> String { self.user.as_ref().map_or(String::new(), |u| u.name.clone()) }
 
     /// WebKit のデータ（Cookie など）を消して、ログインの画面を出す
@@ -552,6 +578,8 @@ fn cached(store: &Store, key: &str) -> Option<serde_json::Value> {
 
 impl Render for Root {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // 前回の曲（起動したとき）も、変わった曲も、ここで色を読み始める（読み終えていれば何もしない）
+        if let Some(image) = self.state.as_ref().map(|s| s.image.clone()) { self.want_art(&image, cx); }
         // ログインしていないあいだは WebView を窓いっぱいに出し、ログインできたら 1×1 にして隠す
         let web = if web_hidden(self.logged_in, &self.host) {
             div().absolute().top_0().left_0().size(px(1.)).child(self.web.view.clone())

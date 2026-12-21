@@ -56,7 +56,7 @@ fn header(root: &Root, p: &Page, cx: &mut Context<Root>) -> AnyElement {
             .into_any_element();
     }
     let artist_uri = p.artist_uri.clone();
-    div().w_full().flex().flex_col().items_center().pt(px(64.)).px_4().gap_2().bg(fade(c.surface))
+    div().w_full().flex().flex_col().items_center().pt(px(64.)).px_4().gap_2().bg(fade(root.art_of(&p.image)))
         .child(cover(&p.image, 240., p.round, c))
         .child(div().self_start().mt_3().text_size(px(24.)).font_weight(FontWeight::BOLD).child(p.title.clone()))
         .when(!p.description.is_empty(), |d| d.child(div().self_start().text_size(px(13.)).text_color(rgb(c.sub)).line_clamp(2).child(p.description.clone())))

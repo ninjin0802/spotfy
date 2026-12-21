@@ -19,7 +19,7 @@ pub fn player(root: &Root, cx: &mut Context<Root>) -> gpui::AnyElement {
     let icon_btn = |id: &'static str, name: &'static str, size: f32, color: u32| div().id(id).size(px(size + 16.)).flex().items_center().justify_center().rounded_full().cursor_pointer().child(icon(name).size(px(size)).text_color(rgb(color)));
     let bounds = root.seek_bounds.clone();
     div().size_full().flex().flex_col().items_center().px(px(24.)).pt_3().pb_4()
-        .bg(linear_gradient(180., linear_color_stop(rgb(c.surface), 0.), linear_color_stop(rgb(c.bg), 0.85)))
+        .bg(linear_gradient(180., linear_color_stop(rgb(root.art_of(&s.image)), 0.), linear_color_stop(rgb(c.bg), 0.85)))
         .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
             if this.seek.dragging.is_some() && e.pressed_button == Some(MouseButton::Left) { this.seek.dragging = Some(frac(this.seek_bounds.get(), e.position.x)); cx.notify(); }
         }))

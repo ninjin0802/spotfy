@@ -44,8 +44,9 @@ pub fn profile(root: &Root, id: &str, cx: &mut Context<Root>) -> AnyElement {
     let mine = p.map_or(id.is_empty(), |p| p.mine);
     let me = root.user.clone().unwrap_or_default();
     let (name, image) = match p { Some(p) => (p.name.clone(), p.image.clone()), None if mine => (me.name, me.image), None => Default::default() };
+    let top = root.art_of(&image);
     let shown = crate::model::User { name: name.clone(), image };
-    let mut head = div().w_full().pb_4().bg(linear_gradient(180., linear_color_stop(rgb(c.surface2), 0.), linear_color_stop(rgb(c.bg), 1.)))
+    let mut head = div().w_full().pb_4().bg(linear_gradient(180., linear_color_stop(rgb(top), 0.), linear_color_stop(rgb(c.bg), 1.)))
         .child(back("profile-back", c, cx))
         .child(div().flex().items_center().gap_4().px_4().py_2()
             .child(avatar(Some(&shown), 112.))
