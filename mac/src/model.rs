@@ -107,6 +107,8 @@ impl PageCache {
     /// 順番を変えずに見る（描くたびに呼ぶので）
     pub fn peek(&self, uri: &str) -> Option<&Page> { self.pages.iter().find(|p| p.uri == uri) }
     pub fn update(&mut self, uri: &str, f: impl FnOnce(&mut Page)) { if let Some(p) = self.pages.iter_mut().find(|p| p.uri == uri) { f(p); } }
+    /// 開いた uri で覚える（返事の uri は欠けたり形が違ったりする）
+    pub fn put_as(&mut self, uri: &str, mut p: Page) { p.uri = uri.to_string(); self.put(p); }
     pub fn put(&mut self, p: Page) {
         self.pages.retain(|x| x.uri != p.uri);
         self.pages.push(p);
@@ -116,12 +118,13 @@ impl PageCache {
 
 /// カードを押したときに何をするか
 #[derive(Debug, PartialEq)]
-pub enum Route { Profile(String), Page(String), Play(String) }
+pub enum Route { Profile(String), Folder(String), Page(String), Play(String) }
 
 pub fn route(uri: &str) -> Route {
     let kind = uri.split(':').nth(1).unwrap_or_default();
     // spotify:user:<id> だけがプロフィール。spotify:user:<id>:playlist:… や :folder: や :collection はページ
     if kind == "user" && uri.split(':').count() == 3 { return Route::Profile(uri.into()); }
+    if uri.contains(":folder:") { return Route::Folder(uri.into()); }
     if matches!(kind, "album" | "playlist" | "artist" | "collection" | "user" | "page" | "genre") || uri.contains(":collection") {
         Route::Page(uri.into())
     } else {
@@ -182,7 +185,16 @@ mod tests {
 
     #[test]
     fn route_folder_is_not_profile() {
-        assert_eq!(route("spotify:user:u:folder:f"), Route::Page("spotify:user:u:folder:f".into()));
+        assert_eq!(route("spotify:user:u:folder:f"), Route::Folder("spotify:user:u:folder:f".into()));
+    }
+
+    #[test]
+    fn page_stored_under_requested_uri() {
+        let mut c = PageCache::default();
+        c.put_as("spotify:user:x:playlist:p", Page { uri: "spotify:playlist:p".into(), title: "t".into(), ..Default::default() });
+        assert_eq!(c.peek("spotify:user:x:playlist:p").map(|p| p.title.as_str()), Some("t"));
+        c.put_as("spotify:album:a", Page::default());
+        assert!(c.peek("spotify:album:a").is_some(), "返事に uri が無くても、開いた uri で引ける");
     }
 
     #[test]

@@ -24,6 +24,8 @@ pub fn player(root: &Root, cx: &mut Context<Root>) -> gpui::AnyElement {
             if this.seek.dragging.is_some() && e.pressed_button == Some(MouseButton::Left) { this.seek.dragging = Some(frac(this.seek_bounds.get(), e.position.x)); cx.notify(); }
         }))
         .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.seek_release(cx)))
+        // 窓の外で離したときも、つまみを放す
+        .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.seek_release(cx)))
         // 上段：閉じる・どこから再生中か・メニュー
         .child(div().w_full().flex().items_center()
             .child(icon_btn("pl-close", "down", 24., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| { this.nav.player_open = false; cx.notify(); })))

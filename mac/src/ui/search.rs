@@ -7,7 +7,7 @@ use crate::theme::Colors;
 use crate::ui::parts::{chip, cover, hex};
 use gpui::{AnyElement, Context, FontWeight, SharedString, div, img, prelude::*, px, rgb};
 
-const FILTERS: [(&str, &str, &str); 6] = [("", "すべて", "All"), ("track", "曲", "Songs"), ("artist", "アーティスト", "Artists"), ("playlist", "プレイリスト", "Playlists"), ("album", "アルバム", "Albums"), ("podcast", "ポッドキャスト", "Podcasts")];
+const FILTERS: [(&str, &str, &str); 6] = [("", "すべて", "All"), ("track", "曲", "Songs"), ("artist", "アーティスト", "Artists"), ("playlist", "プレイリスト", "Playlists"), ("album", "アルバム", "Albums"), ("show", "ポッドキャスト", "Podcasts")];
 
 pub fn search(root: &Root, cx: &mut Context<Root>) -> AnyElement {
     if root.nav.typing { return typing(root, cx); }

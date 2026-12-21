@@ -307,7 +307,8 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         _cx: &mut Context<Self>,
     ) -> Option<String> {
-        let range = self.range_from_utf16(&range_utf16);
+        // 入力メソッドが逆向きの範囲を渡しても落ちないよう、並べてから切る
+        let range = self.range_from_utf16(&(range_utf16.start.min(range_utf16.end)..range_utf16.start.max(range_utf16.end)));
         actual_range.replace(self.range_to_utf16(&range));
         Some(self.content[range].to_string())
     }

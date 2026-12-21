@@ -233,6 +233,7 @@ impl Root {
     pub(crate) fn open(&mut self, uri: &str, cx: &mut Context<Self>) {
         match model::route(uri) {
             Route::Profile(_) => note(&self.log, "ui.todo", "profile"),
+            Route::Folder(_) => note(&self.log, "ui.todo", "folder"),
             Route::Page(u) => { self.nav.open(&u); self.page_scroll.set_offset(gpui::Point::default()); self.load_page(&u, cx); }
             Route::Play(u) => self.run(api::play(&self.bridge, &u, None), "play", cx, |_, _, _| {}),
         }
@@ -241,7 +242,8 @@ impl Root {
 
     /// ページを読む。覚えていれば先に出ていて、裏で差し替える
     pub(crate) fn load_page(&mut self, uri: &str, cx: &mut Context<Self>) {
-        self.run(api::page(&self.bridge, uri), uri, cx, |this, p, _| this.pages.put(p));
+        let u = uri.to_string();
+        self.run(api::page(&self.bridge, uri), uri, cx, move |this, p, _| this.pages.put_as(&u, p));
     }
 
     /// ホームのチップを替える。覚えていなければ読む
@@ -355,6 +357,18 @@ impl Root {
         cx.notify();
     }
 
+    /// 戻る（⌘[・Esc・マウスの戻る）。ライブラリ内の検索を開いていれば、まずそれを閉じる
+    fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let lib_query = !self.nav.player_open && self.nav.tab == Tab::Library && self.nav.top().is_none() && self.lib.query.take().is_some();
+        let page = !self.nav.player_open && self.nav.top().is_some();
+        if lib_query || self.nav.back() {
+            // shortcut: ページのスクロールはひとつを使い回すので、戻ったら一番上から。前の位置を戻すならページごとに覚える
+            if page { self.page_scroll.set_offset(gpui::Point::default()); }
+            window.focus(&self.focus, cx);
+            cx.notify();
+        }
+    }
+
     pub(crate) fn todo(&self, what: &str) { note(&self.log, "ui.todo", what); }
 }
 
@@ -374,13 +388,9 @@ impl Render for Root {
         div().size_full().relative().flex().flex_col().bg(rgb(c.bg)).text_color(rgb(c.fg))
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &TogglePlay, _, cx| this.toggle_play(cx)))
-            .on_action(cx.listener(|this, _: &Back, window, cx| {
-                // ライブラリ内の検索を開いていれば、まずそれを閉じる
-                let lib_query = !this.nav.player_open && this.nav.tab == Tab::Library && this.nav.top().is_none() && this.lib.query.take().is_some();
-                if lib_query || this.nav.back() { window.focus(&this.focus, cx); cx.notify(); }
-            }))
+            .on_action(cx.listener(|this, _: &Back, window, cx| this.go_back(window, cx)))
             .on_action(cx.listener(|this, _: &Find, window, cx| { this.nav.select(Tab::Search); this.start_typing(window, cx); }))
-            .on_mouse_down(gpui::MouseButton::Navigate(gpui::NavigationDirection::Back), cx.listener(|this, _, _, cx| { if this.nav.back() { cx.notify(); } }))
+            .on_mouse_down(gpui::MouseButton::Navigate(gpui::NavigationDirection::Back), cx.listener(|this, _, window, cx| this.go_back(window, cx)))
             .child(div().flex_1().min_h_0().flex()
                 .child(ui::sidebar::sidebar(self, cx))
                 .child(div().flex_1().min_w_0().h_full().child(ui::content(self, cx))))
@@ -434,6 +444,7 @@ fn main() {
         let store = Store::open(&data_dir());
         cx.on_action(|_: &Quit, cx| cx.quit());
         cx.on_action(|_: &HideApp, cx| cx.hide());
+        ui::input::bind_keys(cx);
         cx.bind_keys([
             KeyBinding::new("cmd-q", Quit, None),
             KeyBinding::new("cmd-h", HideApp, None),

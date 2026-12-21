@@ -19,7 +19,6 @@ impl Nav {
     /// いまのタブにページを積む
     pub fn open(&mut self, uri: &str) {
         self.player_open = false;
-        self.typing = false;
         self.stacks[self.tab.i()].push(uri.to_string());
     }
     /// タブを替える。いまのタブをもう一度選んだら、積んだページを空にする
@@ -32,8 +31,8 @@ impl Nav {
     /// 戻れたら true
     pub fn back(&mut self) -> bool {
         if self.player_open { self.player_open = false; return true; }
-        if self.typing { self.typing = false; return true; }
         if self.stacks[self.tab.i()].pop().is_some() { return true; }
+        if self.typing { self.typing = false; return true; }
         if self.tab != Tab::Home { self.tab = Tab::Home; return true; }
         false
     }
@@ -60,14 +59,15 @@ mod tests {
     fn back_order() {
         let mut n = Nav::default();
         n.select(Tab::Search);
+        n.typing = true;
         n.open("a");
         n.open("b");
-        n.typing = true;
+        assert!(n.typing, "検索結果からページを開いても、入力中の画面は下に残る");
         n.player_open = true;
         assert!(n.back() && !n.player_open);
-        assert!(n.back() && !n.typing);
         assert!(n.back() && n.top() == Some("a"));
-        assert!(n.back() && n.top().is_none());
+        assert!(n.back() && n.top().is_none() && n.typing, "ページを全部閉じたら検索結果に戻る");
+        assert!(n.back() && !n.typing);
         assert!(n.back() && n.tab == Tab::Home);
         assert!(!n.back());
     }
