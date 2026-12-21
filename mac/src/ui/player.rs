@@ -1,0 +1,69 @@
+// 全画面プレーヤー（Android の Player.kt）。ジャケット・曲名・シーク・操作
+use crate::Root;
+use crate::icons::icon;
+use crate::ui::parts::{cover, fmt_time};
+use gpui::{Bounds, ClickEvent, Context, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, canvas, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, rgba};
+
+/// 押した位置を、シークの線の上の割合（0〜1）にする
+fn frac(b: Bounds<Pixels>, x: Pixels) -> f32 {
+    let w = f32::from(b.size.width);
+    if w <= 0.0 { 0.0 } else { (f32::from(x - b.origin.x) / w).clamp(0.0, 1.0) }
+}
+
+pub fn player(root: &Root, cx: &mut Context<Root>) -> gpui::AnyElement {
+    let c = root.colors;
+    let Some(s) = root.state.as_ref().filter(|s| s.has) else { return div().into_any_element() };
+    let shown = root.seek.shown_ms(s);
+    let dur = s.dur.max(0.0) as u64;
+    let f = if dur > 0 { (shown as f32 / dur as f32).clamp(0.0, 1.0) } else { 0.0 };
+    let icon_btn = |id: &'static str, name: &'static str, size: f32, color: u32| div().id(id).size(px(size + 16.)).flex().items_center().justify_center().rounded_full().cursor_pointer().child(icon(name).size(px(size)).text_color(rgb(color)));
+    let bounds = root.seek_bounds.clone();
+    div().size_full().flex().flex_col().items_center().px(px(24.)).pt_3().pb_4()
+        .bg(linear_gradient(180., linear_color_stop(rgb(c.surface), 0.), linear_color_stop(rgb(c.bg), 0.85)))
+        .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+            if this.seek.dragging.is_some() && e.pressed_button == Some(MouseButton::Left) { this.seek.dragging = Some(frac(this.seek_bounds.get(), e.position.x)); cx.notify(); }
+        }))
+        .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.seek_release(cx)))
+        // 上段：閉じる・どこから再生中か・メニュー
+        .child(div().w_full().flex().items_center()
+            .child(icon_btn("pl-close", "down", 24., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| { this.nav.player_open = false; cx.notify(); })))
+            .child(div().flex_1().min_w_0().flex().flex_col().items_center()
+                .child(div().text_size(px(11.)).child(s.context_label()))
+                .child(div().text_size(px(13.)).font_weight(FontWeight::BOLD).truncate().child(s.context_name.clone())))
+            .child(icon_btn("pl-more", "more", 24., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, _| this.todo("menu")))))
+        // ジャケット：窓に合わせて最大 480
+        .child(div().flex_1().min_h_0().w_full().flex().items_center().justify_center().py_4()
+            .child(div().size(px(480.)).max_w_full().max_h_full().rounded(px(8.)).overflow_hidden().child(cover(&s.image, 480., false, c))))
+        .child(div().w_full().max_w(px(560.)).flex().flex_col().gap_2()
+            // 曲名・アーティスト・お気に入り
+            .child(div().flex().items_center().gap_3()
+                .child(div().flex_1().min_w_0().flex().flex_col()
+                    .child(div().text_size(px(22.)).font_weight(FontWeight::BOLD).truncate().child(s.title.clone()))
+                    .child(div().text_size(px(16.)).text_color(rgb(c.sub)).truncate().child(s.artist.clone())))
+                .child(icon_btn("pl-like", if s.liked { "check" } else { "add" }, 28., if s.liked { c.accent } else { c.fg }).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_like(cx)))))
+            // シーク：線 4、つまみ 12。ドラッグ中は表示だけ動かし、離したら送る
+            .child(div().id("pl-seek").h(px(16.)).flex().items_center().cursor_pointer().relative()
+                .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, cx| { this.seek.dragging = Some(frac(this.seek_bounds.get(), e.position.x)); cx.notify(); }))
+                .child(canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {}).absolute().size_full())
+                .child(div().w_full().h(px(4.)).rounded_full().bg(rgba(0xFFFFFF4D)).child(div().h_full().w(relative(f)).rounded_full().bg(rgb(c.fg))))
+                .child(div().absolute().left(relative(f)).ml(px(-6.)).size(px(12.)).rounded_full().bg(rgb(c.fg))))
+            .child(div().flex().justify_between().text_size(px(11.)).text_color(rgb(c.sub)).child(fmt_time(shown)).child(fmt_time(dur)))
+            // 操作：shuffle・前・再生・次・repeat
+            .child(div().flex().items_center().justify_between().mt_1()
+                .child(icon_btn("pl-shuffle", "shuffle", 24., if s.shuffle { c.accent } else { c.fg }).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_shuffle(cx))))
+                .child(icon_btn("pl-prev", "prev", 34., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.simple("prev", cx))))
+                .child(div().id("pl-play").size(px(66.)).rounded_full().bg(rgb(c.fg)).flex().items_center().justify_center().cursor_pointer()
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_play(cx)))
+                    .child(icon(if s.playing { "pause" } else { "play" }).size(px(30.)).text_color(rgb(c.bg))))
+                .child(icon_btn("pl-next", "next", 34., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.simple("next", cx))))
+                .child(div().relative().child(icon_btn("pl-repeat", "repeat", 24., if s.repeat > 0 { c.accent } else { c.fg }).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.cycle_repeat(cx))))
+                    .when(s.repeat == 2, |d| d.child(div().absolute().top(px(2.)).right(px(2.)).text_size(px(9.)).font_weight(FontWeight::BOLD).text_color(rgb(c.accent)).child("1")))))
+            // 下段：デバイス・共有・キュー
+            .child(div().flex().items_center().mt_2()
+                .child(icon_btn("pl-device", "device", 20., if s.device.is_empty() { c.fg } else { c.accent }).on_click(cx.listener(|this, _: &ClickEvent, _, _| this.todo("devices"))))
+                .when(!s.device.is_empty(), |d| d.child(div().text_size(px(12.)).text_color(rgb(c.accent)).child(s.device.clone())))
+                .child(div().flex_1())
+                .child(icon_btn("pl-share", "share", 20., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.share(cx))))
+                .child(icon_btn("pl-queue", "queue", 20., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, _| this.todo("queue"))))))
+        .into_any_element()
+}

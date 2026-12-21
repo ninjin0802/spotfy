@@ -1,6 +1,7 @@
 pub mod home;
 pub mod mini_player;
 pub mod page;
+pub mod player;
 pub mod parts;
 pub mod sidebar;
 

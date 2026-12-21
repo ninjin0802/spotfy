@@ -67,6 +67,18 @@ impl Default for PlayerState {
 }
 
 impl PlayerState {
+    /// 「プレイリストから再生中」などの見出し（Android の contextLabel と同じ）
+    pub fn context_label(&self) -> &'static str {
+        use crate::i18n::tr;
+        let u = &self.context_uri;
+        if u.starts_with("spotify:album:") { tr("アルバムから再生中", "Playing from album") }
+        else if u.starts_with("spotify:artist:") { tr("アーティストから再生中", "Playing from artist") }
+        else if u.contains(":collection") { tr("お気に入りの曲から再生中", "Playing from Liked Songs") }
+        else if u.starts_with("spotify:show:") { tr("ポッドキャストから再生中", "Playing from podcast") }
+        else if !u.is_empty() { tr("プレイリストから再生中", "Playing from playlist") }
+        else { tr("再生中", "Now playing") }
+    }
+
     /// 次の起動ですぐ出すために覚える形。一時停止として書く（Android と同じ）
     pub fn cache_json(&self) -> String {
         serde_json::to_string(&PlayerState { playing: false, ..self.clone() }).unwrap_or_default()
@@ -288,6 +300,18 @@ mod tests {
         let sent = sent.lock().unwrap();
         assert_eq!(sent.len(), 1);
         assert_eq!(args_of(&sent[0]).0, json!("prev"));
+    }
+
+    #[test]
+    fn context_labels() {
+        crate::i18n::set_lang_for_test(true);
+        let l = |u: &str| PlayerState { context_uri: u.into(), ..PlayerState::default() }.context_label();
+        assert_eq!(l("spotify:album:1"), "アルバムから再生中");
+        assert_eq!(l("spotify:artist:1"), "アーティストから再生中");
+        assert_eq!(l("spotify:user:u:collection"), "お気に入りの曲から再生中");
+        assert_eq!(l("spotify:show:1"), "ポッドキャストから再生中");
+        assert_eq!(l("spotify:playlist:1"), "プレイリストから再生中");
+        assert_eq!(l(""), "再生中");
     }
 
     #[test]

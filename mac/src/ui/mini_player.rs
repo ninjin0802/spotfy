@@ -1,32 +1,36 @@
-// 窓の下のミニプレーヤー。曲名・アーティストと、前へ・再生／一時停止・次へ
-use crate::bridge::PlayerState;
+// 窓の下のミニプレーヤー（Android の Player.kt の MiniPlayer）。押すと全画面プレーヤー
+use crate::Root;
+use crate::i18n::tr;
 use crate::icons::icon;
-use crate::theme::Colors;
-use gpui::{App, ClickEvent, Window, div, prelude::*, px, rgb};
-use std::rc::Rc;
+use crate::ui::parts::cover;
+use gpui::{ClickEvent, Context, FontWeight, div, prelude::*, px, relative, rgb};
 
-/// ボタンを押したときに、bridge.js のメソッド名（prev・toggle・next）を渡す
-pub fn mini_player(s: Option<&PlayerState>, ready: bool, c: Colors, on: Rc<dyn Fn(&'static str, &mut App)>) -> impl IntoElement {
-    let (title, artist) = match s {
-        Some(s) if s.has => (s.title.clone(), s.artist.clone()),
-        _ if ready => ("再生していません".to_string(), String::new()),
-        _ => ("読み込み中…".to_string(), String::new()),
+pub fn mini_player(root: &Root, cx: &mut Context<Root>) -> impl IntoElement {
+    let c = root.colors;
+    let s = root.state.as_ref().filter(|s| s.has);
+    let (title, image) = match s {
+        Some(s) => (if s.artist.is_empty() { s.title.clone() } else { format!("{} • {}", s.title, s.artist) }, s.image.clone()),
+        None => ((if root.ready { tr("再生していません", "Nothing playing") } else { tr("読み込み中…", "Loading…") }).to_string(), String::new()),
     };
-    let playing = s.is_some_and(|s| s.playing);
-    let button = |id: &'static str, label: &'static str, method: &'static str| {
-        let on = on.clone();
-        div().id(id).size(px(40.)).flex().items_center().justify_center().rounded_full().cursor_pointer()
-            .hover(|st| st.bg(rgb(0x2A2A2A)))
-            .on_click(move |_: &ClickEvent, _: &mut Window, cx: &mut App| on(method, cx))
-            .child(icon(label).size(px(24.)).text_color(rgb(c.fg)))
-    };
-    div().flex().items_center().gap_4().h(px(72.)).px_4().bg(rgb(0x181818)).border_t_1().border_color(rgb(0x282828))
-        .child(div().flex_1().flex().flex_col().overflow_hidden()
-            .child(div().text_color(rgb(c.fg)).truncate().child(title))
-            .child(div().text_sm().text_color(rgb(c.sub)).truncate().child(artist)))
-        .child(div().flex().items_center().gap_2()
-            .child(button("prev", "prev", "prev"))
-            .child(button("toggle", if playing { "pause" } else { "play" }, "toggle"))
-            .child(button("next", "next", "next")))
-        .child(div().flex_1())
+    let device = s.map(|s| s.device.clone()).filter(|d| !d.is_empty());
+    let (playing, liked) = (s.is_some_and(|s| s.playing), s.is_some_and(|s| s.liked));
+    let progress = s.filter(|s| s.dur > 0.0).map(|s| (s.position_now() / s.dur).clamp(0.0, 1.0) as f32).unwrap_or(0.0);
+    let btn = |id: &'static str, name: &'static str, size: f32, color: u32| div().id(id).size(px(40.)).flex().items_center().justify_center().rounded_full().cursor_pointer().child(icon(name).size(px(size)).text_color(rgb(color)));
+    div().px_2().pb_2().child(
+        div().id("mini").relative().h(px(56.)).rounded(px(6.)).overflow_hidden().bg(rgb(c.surface)).flex().items_center().gap_2().px_2().cursor_pointer()
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| { if this.state.as_ref().is_some_and(|s| s.has) { this.nav.player_open = true; cx.notify(); } }))
+            .child(cover(&image, 40., false, c))
+            .child(div().flex_1().min_w_0().flex().flex_col()
+                .child(div().text_size(px(14.)).font_weight(FontWeight::BOLD).truncate().child(title))
+                .child(match device {
+                    Some(d) => div().text_size(px(12.)).font_weight(FontWeight::BOLD).text_color(rgb(c.accent)).truncate().child(d),
+                    None => div().text_size(px(12.)).text_color(rgb(0xCCCCCC)).child(tr("この Mac", "This Mac")),
+                }))
+            .child(btn("mini-device", "device", 24., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| { cx.stop_propagation(); this.todo("devices"); })))
+            .child(btn("mini-like", if liked { "check" } else { "add" }, 24., if liked { c.accent } else { c.fg }).on_click(cx.listener(|this, _: &ClickEvent, _, cx| { cx.stop_propagation(); this.toggle_like(cx); })))
+            .child(btn("mini-prev", "prev", 22., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| { cx.stop_propagation(); this.simple("prev", cx); })))
+            .child(btn("mini-play", if playing { "pause" } else { "play" }, 26., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| { cx.stop_propagation(); this.toggle_play(cx); })))
+            .child(btn("mini-next", "next", 22., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| { cx.stop_propagation(); this.simple("next", cx); })))
+            .child(div().absolute().left_0().right_0().bottom_0().h(px(2.)).bg(rgb(0x4D4D4D)).child(div().h_full().w(relative(progress)).bg(rgb(c.fg)))),
+    )
 }

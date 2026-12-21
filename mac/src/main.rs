@@ -8,6 +8,7 @@ mod model;
 mod nav;
 mod log;
 mod page;
+mod seek;
 mod store;
 mod theme;
 mod ui;
@@ -63,6 +64,8 @@ pub(crate) struct Root {
     pub(crate) browse: Vec<Card>,
     pub(crate) pages: PageCache,
     pub(crate) page_scroll: gpui::ScrollHandle,
+    pub(crate) seek: seek::Seek,
+    pub(crate) seek_bounds: Rc<std::cell::Cell<gpui::Bounds<gpui::Pixels>>>,
     /// 読み込みに失敗したもの（"home"・ページの URI など）
     pub(crate) failed: std::collections::HashSet<String>,
     _tasks: Vec<Task<()>>,
@@ -100,6 +103,11 @@ impl Root {
             let logged_in = cookie.await.unwrap_or(false);
             if this.update(cx, |this, cx| this.set_logged_in(logged_in, cx)).is_err() { break; }
         });
+        // 再生中は進み具合を描き直す
+        let ticker = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| loop {
+            cx.background_executor().timer(Duration::from_millis(250)).await;
+            if this.update(cx, |this, cx| if this.state.as_ref().is_some_and(|s| s.playing) { cx.notify(); }).is_err() { break; }
+        });
         let colors = theme::classic(&store.get("accent", "green"), store.get("amoled", "false") == "true");
         // 窓を閉じても終わらず、アプリを隠すだけ（Dock のアイコンで戻る）。background がオフなら一時停止する
         let background = store.get("background", "true") != "false";
@@ -118,7 +126,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), failed: Default::default(), store, _tasks: vec![ipc, evals, tick] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), failed: Default::default(), store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -235,6 +243,61 @@ impl Root {
         cx.notify();
     }
 
+    /// 再生／一時停止。表示を先に替える（失敗しても、次に橋から来る状態で正しくなる）
+    pub(crate) fn toggle_play(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.state.as_mut() else { return };
+        let was = s.playing;
+        s.pos = s.position_now();
+        s.received_at = Instant::now();
+        s.playing = !was;
+        self.run(api::toggle(&self.bridge, was), "toggle", cx, |_, _, _| {});
+        cx.notify();
+    }
+
+    /// 引数の無い操作（next・prev）
+    pub(crate) fn simple(&mut self, method: &'static str, cx: &mut Context<Self>) {
+        self.run(api::act(&self.bridge, method, serde_json::json!({})), method, cx, |_, _, _| {});
+    }
+
+    pub(crate) fn toggle_like(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.state.as_mut().filter(|s| s.has) else { return };
+        s.liked = !s.liked;
+        let (uri, on) = (s.uri.clone(), s.liked);
+        self.run(api::like(&self.bridge, &uri, on), "like", cx, |_, _, _| {});
+        cx.notify();
+    }
+
+    pub(crate) fn toggle_shuffle(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.state.as_mut() else { return };
+        s.shuffle = !s.shuffle;
+        let on = s.shuffle;
+        self.run(api::shuffle(&self.bridge, on), "shuffle", cx, |_, _, _| {});
+        cx.notify();
+    }
+
+    pub(crate) fn cycle_repeat(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.state.as_mut() else { return };
+        s.repeat = (s.repeat + 1) % 3;
+        let m = s.repeat as u8;
+        self.run(api::repeat(&self.bridge, m), "repeat", cx, |_, _, _| {});
+        cx.notify();
+    }
+
+    /// シークのつまみを離した
+    pub(crate) fn seek_release(&mut self, cx: &mut Context<Self>) {
+        let dur = self.state.as_ref().map(|s| s.dur.max(0.0) as u64).unwrap_or(0);
+        let Some(ms) = self.seek.release(dur) else { return };
+        if let Some(s) = self.state.as_mut() { s.pos = ms as f64; s.received_at = Instant::now(); }
+        self.run(api::seek(&self.bridge, ms), "seek", cx, |_, _, _| {});
+        cx.notify();
+    }
+
+    /// 曲の URL をクリップボードへ
+    pub(crate) fn share(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.state.as_ref().and_then(|s| s.uri.strip_prefix("spotify:track:")).map(str::to_string) else { return };
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(format!("https://open.spotify.com/track/{id}")));
+    }
+
     pub(crate) fn todo(&self, what: &str) { note(&self.log, "ui.todo", what); }
 }
 
@@ -250,19 +313,18 @@ impl Render for Root {
         } else {
             div().absolute().top_0().left_0().size_full().child(self.web.view.clone())
         };
-        let (b, l) = (self.bridge.clone(), self.log.clone());
-        let on: Rc<dyn Fn(&'static str, &mut App)> = Rc::new(move |m, cx| call(&b, &l, m, cx));
         let c = self.colors;
         div().size_full().relative().flex().flex_col().bg(rgb(c.bg)).text_color(rgb(c.fg))
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &TogglePlay, _, cx| call(&this.bridge, &this.log, "toggle", cx)))
+            .on_action(cx.listener(|this, _: &TogglePlay, _, cx| this.toggle_play(cx)))
             .on_action(cx.listener(|this, _: &Back, _, cx| { if this.nav.back() { cx.notify(); } }))
             .on_action(cx.listener(|this, _: &Find, _, cx| { this.nav.select(Tab::Search); this.nav.typing = true; cx.notify(); }))
             .on_mouse_down(gpui::MouseButton::Navigate(gpui::NavigationDirection::Back), cx.listener(|this, _, _, cx| { if this.nav.back() { cx.notify(); } }))
             .child(div().flex_1().min_h_0().flex()
                 .child(ui::sidebar::sidebar(self, cx))
                 .child(div().flex_1().min_w_0().h_full().child(ui::content(self, cx))))
-            .child(ui::mini_player::mini_player(self.state.as_ref(), self.ready, c, on))
+            .child(ui::mini_player::mini_player(self, cx))
+            .when(self.nav.player_open, |d| d.child(div().absolute().inset_0().child(ui::player::player(self, cx))))
             .child(web)
     }
 }
