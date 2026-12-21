@@ -69,10 +69,49 @@ pub fn player(root: &Root, h: Pixels, cx: &mut Context<Root>) -> gpui::AnyElemen
                 .child(icon_btn("pl-share", "share", 20., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.share(cx))))
                 .child(icon_btn("pl-queue", "queue", 20., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_sheet(crate::ui::sheet::Sheet::Queue, cx))))));
     let extras = div().w_full().max_w(px(560.)).px_4().pb(px(48.)).flex().flex_col().gap_4()
-        .children(crate::ui::lyrics::card(root, s, cx));
+        .children(crate::ui::lyrics::card(root, s, cx))
+        .children(about_card(root, cx))
+        .children(next_card(root, s, cx));
     // 重ねた画面なので、下の画面に押したことを届けない
     div().size_full().relative().bg(rgb(c.bg)).occlude()
         .child(div().id("pl-scroll").size_full().overflow_y_scroll().flex().flex_col().items_center().child(main).child(extras))
         .when(root.lyrics_open, |d| d.child(crate::ui::lyrics::full(root, s, cx)))
         .into_any_element()
+}
+
+/// 「アーティストについて」（画像・名前・月間リスナー・フォロー・紹介 3 行）
+fn about_card(root: &Root, cx: &mut Context<Root>) -> Option<gpui::AnyElement> {
+    let a = root.about.as_ref().and_then(|(_, a)| a.as_ref()).filter(|a| !a.name.is_empty())?;
+    let c = root.colors;
+    let on = root.follow_on.get(&a.uri).copied().unwrap_or(a.saved);
+    let (open_uri, follow_uri) = (a.uri.clone(), a.uri.clone());
+    Some(div().id("about-card").w_full().rounded(px(10.)).overflow_hidden().bg(rgb(0x242424)).cursor_pointer()
+        .on_click(cx.listener(move |this, _, _, cx| this.open(&open_uri, cx)))
+        .child(div().w_full().h(px(200.)).relative()
+            .child(gpui::img(gpui::SharedString::from(a.image.clone())).size_full().object_fit(gpui::ObjectFit::Cover))
+            .child(div().absolute().top_4().left_4().text_size(px(15.)).font_weight(FontWeight::BOLD).text_color(rgb(0xFFFFFF)).child(crate::i18n::tr("アーティストについて", "About the artist"))))
+        .child(div().p_4().flex().flex_col()
+            .child(div().flex().items_center().gap_3()
+                .child(div().flex_1().min_w_0().flex().flex_col()
+                    .child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).text_color(rgb(0xFFFFFF)).child(a.name.clone()))
+                    .when(a.listeners > 0, |d| d.child(div().text_size(px(13.)).text_color(rgb(c.sub)).child(crate::model::listeners_label(a.listeners)))))
+                .child(div().id("about-follow").px_4().py(px(7.)).rounded_full().bg(rgba(0xFFFFFF33)).text_size(px(13.)).font_weight(FontWeight::BOLD).text_color(rgb(0xFFFFFF))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| { cx.stop_propagation(); this.follow_artist(&follow_uri, !on, cx); }))
+                    .child(if on { crate::i18n::tr("フォロー中", "Following") } else { crate::i18n::tr("フォローする", "Follow") })))
+            .when(!a.bio.is_empty(), |d| d.child(div().pt(px(10.)).text_size(px(14.)).line_height(px(20.)).text_color(rgb(c.sub)).line_clamp(3).child(a.bio.clone()))))
+        .into_any_element())
+}
+
+/// 「次に再生」（いまの曲の次）
+fn next_card(root: &Root, s: &crate::bridge::PlayerState, _cx: &mut Context<Root>) -> Option<gpui::AnyElement> {
+    let t = root.next_up.as_ref().filter(|(u, _)| *u == s.uri).and_then(|(_, t)| t.as_ref())?;
+    let c = root.colors;
+    Some(div().w_full().rounded(px(10.)).bg(rgb(0x242424)).p_4()
+        .child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).text_color(rgb(0xFFFFFF)).child(crate::i18n::tr("次に再生", "Next in queue")))
+        .child(div().pt_3().flex().items_center().gap_3()
+            .child(cover(&t.image, 48., false, c))
+            .child(div().flex_1().min_w_0().flex().flex_col()
+                .child(div().text_size(px(15.)).text_color(rgb(0xFFFFFF)).truncate().child(t.title.clone()))
+                .child(div().text_size(px(13.)).text_color(rgb(c.sub)).truncate().child(t.artist.clone()))))
+        .into_any_element())
 }

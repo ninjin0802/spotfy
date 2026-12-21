@@ -58,6 +58,23 @@ impl Profile {
 /// spotify:user:<id> の id
 pub fn profile_id(uri: &str) -> &str { uri.strip_prefix("spotify:user:").unwrap_or(uri) }
 
+/// 全画面プレーヤーの「アーティストについて」
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct About { pub uri: String, pub name: String, pub image: String, pub listeners: u64, pub saved: bool, pub bio: String }
+
+impl About {
+    pub fn parse(v: &Value) -> About {
+        About { uri: s(v, "uri"), name: s(v, "name"), image: s(v, "image"), listeners: v["listeners"].as_u64().unwrap_or(0), saved: v["saved"].as_bool().unwrap_or(false), bio: s(v, "bio") }
+    }
+}
+
+/// 「9,999人の月間リスナー」「1.2万人の月間リスナー」「12,345 monthly listeners」
+pub fn listeners_label(n: u64) -> String {
+    let comma = |n: u64| { let d = n.to_string(); d.as_bytes().rchunks(3).rev().map(|c| std::str::from_utf8(c).unwrap_or_default()).collect::<Vec<_>>().join(",") };
+    if !crate::i18n::is_ja() { return format!("{} monthly listeners", comma(n)); }
+    if n >= 10_000 { format!("{:.1}万人の月間リスナー", n as f64 / 10_000.) } else { format!("{}人の月間リスナー", comma(n)) }
+}
+
 /// ログイン中のユーザー
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct User { pub name: String, pub image: String }
@@ -204,6 +221,16 @@ mod tests {
     fn profile_id_from_route() {
         assert_eq!(profile_id("spotify:user:abc"), "abc");
         assert_eq!(profile_id("abc"), "abc");
+    }
+
+    #[test]
+    fn listeners_label_cases() {
+        crate::i18n::set_lang_for_test(true);
+        assert_eq!(listeners_label(9999), "9,999人の月間リスナー");
+        assert_eq!(listeners_label(12345), "1.2万人の月間リスナー");
+        crate::i18n::set_lang_for_test(false);
+        assert_eq!(listeners_label(12345), "12,345 monthly listeners");
+        assert_eq!(listeners_label(1_234_567), "1,234,567 monthly listeners");
     }
 
     #[test]

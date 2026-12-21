@@ -103,6 +103,9 @@ pub(crate) struct Root {
     /// 歌詞（曲の URI と、読めたもの）。歌詞の全画面を出しているか、全画面で最後に送った行
     lyrics: Option<(String, Option<lyrics::Lyrics>)>,
     pub(crate) lyrics_open: bool,
+    /// 全画面プレーヤーの下の「アーティストについて」（アーティストの URI ごと）と「次に再生」（曲の URI ごと）
+    pub(crate) about: Option<(String, Option<model::About>)>,
+    pub(crate) next_up: Option<(String, Option<model::Track>)>,
     pub(crate) lyrics_shown: std::cell::Cell<Option<usize>>,
     pub(crate) lyrics_scroll: gpui::ScrollHandle,
     /// クロスフェードをオンに戻したときの秒
@@ -177,7 +180,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), art_pending: Default::default(), lyrics: None, lyrics_open: false, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), art_pending: Default::default(), lyrics: None, about: None, next_up: None, lyrics_open: false, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -579,6 +582,36 @@ impl Root {
         });
     }
 
+    /// アーティストが変わったら「アーティストについて」を、曲が変わったら「次に再生」を読み直す
+    fn want_extras(&mut self, cx: &mut Context<Self>) {
+        let Some((uri, artist)) = self.state.as_ref().map(|s| (s.uri.clone(), s.artist_uri.clone())) else { return };
+        if !self.ready { return; }
+        if !artist.is_empty() && self.about.as_ref().is_none_or(|(a, _)| *a != artist) {
+            self.about = Some((artist.clone(), None));
+            self.run(api::about(&self.bridge, &artist), "about", cx, move |this, a, _| {
+                if let Some((cur, slot)) = this.about.as_mut() { if *cur == artist { *slot = Some(a); } }
+            });
+        }
+        if self.next_up.as_ref().is_none_or(|(u, _)| *u != uri) {
+            self.next_up = Some((uri.clone(), None));
+            self.run(api::next_up(&self.bridge), "nextUp", cx, move |this, t, _| {
+                if let Some((cur, slot)) = this.next_up.as_mut() { if *cur == uri { *slot = t; } }
+            });
+        }
+    }
+
+    /// アーティストのフォローを切り替える。表示を先に替え、失敗したら戻す
+    pub(crate) fn follow_artist(&mut self, uri: &str, on: bool, cx: &mut Context<Self>) {
+        self.follow_on.insert(uri.to_string(), on);
+        let (u, f) = (uri.to_string(), api::follow(&self.bridge, uri, on));
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if let Err(e) = f.await {
+                let _ = this.update(cx, |this, cx| { note(&this.log, "bridge.error", &format!("follow {e:?}")); this.follow_on.insert(u, !on); cx.notify(); });
+            }
+        }).detach();
+        cx.notify();
+    }
+
     pub(crate) fn user_name(&self) -> String { self.user.as_ref().map_or(String::new(), |u| u.name.clone()) }
 
     /// WebKit のデータ（Cookie など）を消して、ログインの画面を出す
@@ -606,7 +639,7 @@ impl Render for Root {
         // 前回の曲（起動したとき）も、変わった曲も、ここで色を読み始める（読み終えていれば何もしない）
         if let Some((uri, image)) = self.state.as_ref().map(|s| (s.uri.clone(), s.image.clone())) {
             self.want_art(&image, cx);
-            if self.nav.player_open { self.want_lyrics(&uri, &image, cx); }
+            if self.nav.player_open { self.want_lyrics(&uri, &image, cx); self.want_extras(cx); }
         }
         // ログインしていないあいだは WebView を窓いっぱいに出し、ログインできたら 1×1 にして隠す
         let web = if web_hidden(self.logged_in, &self.host) {
