@@ -5,6 +5,7 @@ mod http;
 mod i18n;
 mod icons;
 mod model;
+mod nav;
 mod log;
 mod page;
 mod store;
@@ -12,7 +13,9 @@ mod theme;
 mod ui;
 mod web;
 
-use bridge::{Bridge, PageEvent, PlayerState};
+use bridge::{Bridge, BridgeError, PageEvent, PlayerState};
+use model::{Card, HomeFeed, PageCache, Route};
+use nav::{Nav, Tab};
 use log::Log;
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
@@ -36,11 +39,11 @@ const PROBE: &str = r#"if (location.host === 'open.spotify.com' && window.top ==
   }, 5000);
 }"#;
 
-actions!(spotfy, [Quit, HideApp, TogglePlay, Undo, Redo, Cut, Copy, Paste, SelectAll]);
+actions!(spotfy, [Quit, HideApp, TogglePlay, Back, Find, Undo, Redo, Cut, Copy, Paste, SelectAll]);
 
-struct Root {
+pub(crate) struct Root {
     log: Arc<Log>,
-    colors: theme::Colors,
+    pub(crate) colors: theme::Colors,
     focus: FocusHandle,
     web: Web,
     bridge: Arc<Bridge>,
@@ -48,8 +51,16 @@ struct Root {
     logged_in: Option<bool>,
     ready: bool,
     host: String,
-    state: Option<PlayerState>,
+    pub(crate) state: Option<PlayerState>,
     store: Store,
+    pub(crate) nav: Nav,
+    /// 画面の中身（前回の結果を先に出し、準備ができたら読み直す）
+    pub(crate) home: Option<HomeFeed>,
+    pub(crate) library: Vec<Card>,
+    pub(crate) browse: Vec<Card>,
+    pub(crate) pages: PageCache,
+    /// 読み込みに失敗したもの（"home"・ページの URI など）
+    pub(crate) failed: std::collections::HashSet<String>,
     _tasks: Vec<Task<()>>,
 }
 
@@ -98,7 +109,11 @@ impl Root {
         let state = store.cache_get("player").and_then(|j| serde_json::from_str(&j).ok()).map(|v| bridge::lenient_state(&v)).filter(|s| s.has);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Root { log, colors, focus, web, bridge, logged_in: None, ready: false, host: String::new(), state, store, _tasks: vec![ipc, evals, tick] }
+        Root { log, colors, focus, web, bridge, logged_in: None, ready: false, host: String::new(), state, nav: Nav::default(),
+            home: cached(&store, "home").map(|v| HomeFeed::parse(&v)),
+            library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
+            browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
+            pages: PageCache::default(), failed: Default::default(), store, _tasks: vec![ipc, evals, tick] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -116,7 +131,7 @@ impl Root {
             return;
         }
         match self.bridge.on_message(msg) {
-            Some(PageEvent::Ready) => { self.ready = true; note(&self.log, "bridge.ready", ""); cx.notify(); }
+            Some(PageEvent::Ready) => { self.ready = true; note(&self.log, "bridge.ready", ""); self.refresh(cx); cx.notify(); }
             Some(PageEvent::State(s)) => {
                 // 次の起動ですぐ出せるよう、曲が変わったときだけ覚える（一時停止として）
                 if s.has && self.state.as_ref().is_none_or(|o| o.uri != s.uri) { let _ = self.store.cache_set("player", &s.cache_json()); }
@@ -152,6 +167,66 @@ impl Root {
     }
 }
 
+impl Root {
+    /// 準備ができたら、ホーム・ライブラリ・検索のタイルを読み直す
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.run(api::home(&self.bridge, ""), "home", cx, |this, h, _| {
+            let _ = this.store.cache_set("home", &h.to_json().to_string());
+            this.home = Some(h);
+        });
+        self.run(api::library(&self.bridge), "library", cx, |this, l, _| {
+            let _ = this.store.cache_set("library", &serde_json::Value::from(l.iter().map(Card::to_json).collect::<Vec<_>>()).to_string());
+            this.library = l;
+        });
+        self.run(api::browse(&self.bridge), "browse", cx, |this, b, _| {
+            let _ = this.store.cache_set("browse", &serde_json::Value::from(b.iter().map(Card::to_json).collect::<Vec<_>>()).to_string());
+            this.browse = b;
+        });
+    }
+
+    /// 橋の呼び出しを待ち、済んだら Root を書き換える。失敗は key を failed に入れ、ログに残す
+    pub(crate) fn run<T: 'static>(&mut self, f: impl std::future::Future<Output = Result<T, BridgeError>> + 'static, key: &str, cx: &mut Context<Self>, done: impl FnOnce(&mut Root, T, &mut Context<Root>) + 'static) {
+        let key = key.to_string();
+        self.failed.remove(&key);
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let r = f.await;
+            let _ = this.update(cx, |this, cx| {
+                match r {
+                    Ok(v) => done(this, v, cx),
+                    Err(e) => { note(&this.log, "bridge.error", &format!("{key} {e:?}")); this.failed.insert(key); }
+                }
+                cx.notify();
+            });
+        }).detach();
+    }
+
+    /// カードを押したとき（Android の open と同じ）
+    pub(crate) fn open(&mut self, uri: &str, cx: &mut Context<Self>) {
+        match model::route(uri) {
+            Route::Profile(_) => note(&self.log, "ui.todo", "profile"),
+            Route::Page(u) => { self.nav.open(&u); self.load_page(&u, cx); }
+            Route::Play(u) => self.run(api::play(&self.bridge, &u, None), "play", cx, |_, _, _| {}),
+        }
+        cx.notify();
+    }
+
+    /// ページを読む。覚えていれば先に出ていて、裏で差し替える
+    pub(crate) fn load_page(&mut self, uri: &str, cx: &mut Context<Self>) {
+        self.run(api::page(&self.bridge, uri), uri, cx, |this, p, _| this.pages.put(p));
+    }
+
+    pub(crate) fn select(&mut self, tab: Tab, cx: &mut Context<Self>) {
+        self.nav.select(tab);
+        cx.notify();
+    }
+
+    pub(crate) fn todo(&self, what: &str) { note(&self.log, "ui.todo", what); }
+}
+
+fn cached(store: &Store, key: &str) -> Option<serde_json::Value> {
+    store.cache_get(key).and_then(|j| serde_json::from_str(&j).ok())
+}
+
 impl Render for Root {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // ログインしていないあいだは WebView を窓いっぱいに出し、ログインできたら 1×1 にして隠す
@@ -163,11 +238,15 @@ impl Render for Root {
         let (b, l) = (self.bridge.clone(), self.log.clone());
         let on: Rc<dyn Fn(&'static str, &mut App)> = Rc::new(move |m, cx| call(&b, &l, m, cx));
         let c = self.colors;
-        // 左の一覧と真ん中の中身は段階 2 で作る
         div().size_full().relative().flex().flex_col().bg(rgb(c.bg)).text_color(rgb(c.fg))
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &TogglePlay, _, cx| call(&this.bridge, &this.log, "toggle", cx)))
-            .child(div().flex_1())
+            .on_action(cx.listener(|this, _: &Back, _, cx| { if this.nav.back() { cx.notify(); } }))
+            .on_action(cx.listener(|this, _: &Find, _, cx| { this.nav.select(Tab::Search); this.nav.typing = true; cx.notify(); }))
+            .on_mouse_down(gpui::MouseButton::Navigate(gpui::NavigationDirection::Back), cx.listener(|this, _, _, cx| { if this.nav.back() { cx.notify(); } }))
+            .child(div().flex_1().min_h_0().flex()
+                .child(ui::sidebar::sidebar(self, cx))
+                .child(div().flex_1().min_w_0().h_full().child(ui::content(self, cx))))
             .child(ui::mini_player::mini_player(self.state.as_ref(), self.ready, c, on))
             .child(web)
     }
@@ -221,6 +300,9 @@ fn main() {
             KeyBinding::new("cmd-q", Quit, None),
             KeyBinding::new("cmd-h", HideApp, None),
             KeyBinding::new("space", TogglePlay, None),
+            KeyBinding::new("cmd-[", Back, None),
+            KeyBinding::new("escape", Back, None),
+            KeyBinding::new("cmd-f", Find, None),
             KeyBinding::new("cmd-z", Undo, None),
             KeyBinding::new("cmd-shift-z", Redo, None),
             KeyBinding::new("cmd-x", Cut, None),
