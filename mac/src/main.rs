@@ -11,7 +11,7 @@ use bridge::{Bridge, PageEvent, PlayerState};
 use log::Log;
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
-    App, AsyncApp, Bounds, Context, FocusHandle, KeyBinding, Menu, MenuItem, Task, TaskExt as _, TitlebarOptions,
+    App, AsyncApp, Bounds, Context, FocusHandle, KeyBinding, Menu, MenuItem, OsAction, Task, TaskExt as _, TitlebarOptions,
     WeakEntity, Window, WindowBounds, WindowOptions, actions, div, prelude::*, px, rgb, size,
 };
 use std::path::PathBuf;
@@ -31,7 +31,7 @@ const PROBE: &str = r#"if (location.host === 'open.spotify.com' && window.top ==
   }, 5000);
 }"#;
 
-actions!(spotfy, [Quit, HideApp, TogglePlay]);
+actions!(spotfy, [Quit, HideApp, TogglePlay, Undo, Redo, Cut, Copy, Paste, SelectAll]);
 
 struct Root {
     log: Arc<Log>,
@@ -194,11 +194,27 @@ fn main() {
             KeyBinding::new("cmd-q", Quit, None),
             KeyBinding::new("cmd-h", HideApp, None),
             KeyBinding::new("space", TogglePlay, None),
+            KeyBinding::new("cmd-z", Undo, None),
+            KeyBinding::new("cmd-shift-z", Redo, None),
+            KeyBinding::new("cmd-x", Cut, None),
+            KeyBinding::new("cmd-c", Copy, None),
+            KeyBinding::new("cmd-v", Paste, None),
+            KeyBinding::new("cmd-a", SelectAll, None),
         ]);
         cx.set_menus([Menu::new("spotfy").items([
             MenuItem::action("spotfy を隠す", HideApp),
             MenuItem::separator(),
             MenuItem::action("spotfy を終了", Quit),
+        ]),
+        // macOS では ⌘V などが「編集」メニューを通って入力欄（ログインのページ）に届く。無いと貼り付けできない
+        Menu::new("編集").items([
+            MenuItem::os_action("取り消す", Undo, OsAction::Undo),
+            MenuItem::os_action("やり直す", Redo, OsAction::Redo),
+            MenuItem::separator(),
+            MenuItem::os_action("カット", Cut, OsAction::Cut),
+            MenuItem::os_action("コピー", Copy, OsAction::Copy),
+            MenuItem::os_action("ペースト", Paste, OsAction::Paste),
+            MenuItem::os_action("すべてを選択", SelectAll, OsAction::SelectAll),
         ])]);
         let bounds = Bounds::centered(None, size(px(900.), px(640.)), cx);
         cx.open_window(
