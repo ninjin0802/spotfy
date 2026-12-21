@@ -1,4 +1,6 @@
 // spotfy の Mac 版。見えない WKWebView で Spotify Web Player を動かし、画面は gpui で描く
+mod store;
+
 use gpui::{
     App, Bounds, Context, TitlebarOptions, Window, WindowBounds, WindowOptions, div,
     TaskExt as _, prelude::*, px, rgb, size,
