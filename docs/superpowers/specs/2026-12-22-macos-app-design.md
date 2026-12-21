@@ -74,7 +74,7 @@ Android 版（2.7.0）と同じ画面と機能を、Mac でも使えるように
 | `web` | WKWebView を作る。非公開の設定、UA、`window.__native` の差し込み（`send` は IPC、`getSetting` は設定を JSON で先に渡しておく）。`bridge.js` は open.spotify.com でだけ入れる | `SpotifyWebView.kt`・`AwakeWebView.kt`・`MainActivity` の差し込み |
 | `bridge` | `__mb.call(id, method, args)` を送り、`bres` を id で待つ。`bstate`・`bready`・`bhealth`・`debug` を受ける。前回の結果を覚えておいて先に出す（ホーム・ライブラリ・プレーヤー） | `Bridge.kt` |
 | `store` | 設定と覚えておく結果を `~/Library/Application Support/spotfy/` に JSON で置く。キーは Android と同じ（`theme`・`accent`・`amoled`・`adblock`・`crossfade`・`gapless`・`prewarm`・`quality`・`background`・`language`） | `AppHost.setting` |
-| `media` | `MPNowPlayingInfoCenter`（曲名・画像・位置）と `MPRemoteCommandCenter`（再生・一時停止・次・前・シーク）。`objc2-media-player` を使う | `MediaControls.kt`・`PlaybackService.kt` |
+| `shim.js`（mediaSession） | WebKit の本物の `navigator.mediaSession` に曲名・画像・位置を入れ、再生・一時停止・次・前・シークを `__mMedia` へ渡す。WebKit が鳴っているページを自分でコントロールセンターに出すため、`MPNowPlayingInfoCenter` を自分で使うと上書きされる（段階 1 で確かめた） | `MediaControls.kt`・`PlaybackService.kt` |
 | `ui` | 画面。テーマの色の名前（`Bg`・`Fg`・`Sub` など）は `Theme.kt` と同じ名前・同じ値にする | `*Screen.kt`・`Player.kt`・`Glass*.kt`・`Theme.kt` |
 | `log` | デバッグログ（`seam.*`・`xf.*`・`gap.*`・`ad.*`）を `~/Library/Logs/spotfy/` に書く。トークン・Cookie は書かない | `DebugLog.kt` |
 

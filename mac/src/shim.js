@@ -5,8 +5,29 @@
   // polyfill.js が fetch を包む前に、元の fetch を控えておく
   var fetch0 = window.fetch.bind(window);
   var settings = Object.assign({}, window.__macSettings || {});
-  var send = function (msg) { window.webkit.messageHandlers.spotfy.postMessage(JSON.stringify(msg)); };
-  // Android と同じく、再生の操作は polyfill.js の偽の mediaSession を通す（WebKit のものは使わない）
+  // WebKit は鳴っているページを自分でコントロールセンターに出す（アプリからは止められない）。
+  // そこで本物の mediaSession には、橋が知らせる曲の情報を入れ、操作は __mMedia（Android の通知と同じ入り口）へ渡す
+  var ms = navigator.mediaSession;
+  var media = function (action, pos) { if (window.__mMedia) window.__mMedia.apply(null, pos === undefined ? [action] : [action, pos]); };
+  if (ms) {
+    [['play', 'play'], ['pause', 'pause'], ['nexttrack', 'next'], ['previoustrack', 'prev']].forEach(function (a) {
+      try { ms.setActionHandler(a[0], function () { media(a[1]); }); } catch (e) {}
+    });
+    try { ms.setActionHandler('seekto', function (d) { media('seek', Math.round(d.seekTime * 1000)); }); } catch (e) {}
+  }
+  var showMeta = function (m) {
+    try {
+      ms.metadata = new window.MediaMetadata({ title: m.title || '', artist: m.artist || '', album: m.album || '', artwork: m.art ? [{ src: m.art }] : [] });
+      ms.playbackState = m.playing ? 'playing' : 'paused';
+      var dur = (m.dur || 0) / 1000;
+      if (dur > 0) ms.setPositionState({ duration: dur, position: Math.min(Math.max(0, (m.pos || 0) / 1000), dur), playbackRate: 1 });
+    } catch (e) {}
+  };
+  var send = function (msg) {
+    if (ms && msg && msg.type === 'meta') showMeta(msg);
+    window.webkit.messageHandlers.spotfy.postMessage(JSON.stringify(msg));
+  };
+  // Web Player 自身の操作は、Android と同じく polyfill.js の偽の mediaSession に受けさせる（本物と取り合わない）
   try { Object.defineProperty(navigator, 'mediaSession', { value: undefined, configurable: true }); } catch (e) {}
   window.__native = {
     // Android は WebView が付ける X-Requested-With を避けるため端末から送り直す。WKWebView は付けないので、ページの中でそのまま送る

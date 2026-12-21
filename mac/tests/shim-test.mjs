@@ -9,7 +9,11 @@ const POLYFILL = fs.readFileSync(new URL('app/src/main/assets/polyfill.js', root
 
 function page({ fetchImpl } = {}) {
   const posted = [], fetched = [];
-  const nativeSession = { native: true };
+  const handlers = {}, positions = [];
+  const nativeSession = { native: true, handlers, positions, metadata: null, playbackState: 'none',
+    setActionHandler(a, h) { handlers[a] = h; },
+    setPositionState(st) { if (!(st.duration >= 0) || st.position > st.duration) throw new TypeError('bad position'); positions.push({ ...st }); } };
+  const calls = [];
   const navigator = {};
   Object.defineProperty(navigator, 'mediaSession', { get: () => nativeSession, configurable: true });
   const window = {
@@ -17,6 +21,8 @@ function page({ fetchImpl } = {}) {
     webkit: { messageHandlers: { spotfy: { postMessage: (m) => posted.push(JSON.parse(m)) } } },
     fetch: (url, init) => { fetched.push({ url: String(url), init }); return fetchImpl ? fetchImpl(url, init) : Promise.resolve(new Response('{"ok":1}', { status: 200, headers: { 'content-type': 'application/json' } })); },
     WebSocket: class { addEventListener() {} },
+    MediaMetadata: class { constructor(init) { Object.assign(this, init); } },
+    __mMedia: (...a) => calls.push(a),
     __macSettings: { adblock: 'false' },
     __macDeviceName: 'テストの Mac',
   };
@@ -25,7 +31,7 @@ function page({ fetchImpl } = {}) {
   vm.runInContext(SHIM, window, { filename: 'shim.js' });
   const shimNative = window.__native;
   vm.runInContext(POLYFILL, window, { filename: 'polyfill.js' });
-  return { window, posted, fetched, shimNative, nativeSession };
+  return { window, posted, fetched, shimNative, nativeSession, calls };
 }
 
 const URL_DEV = 'https://gew4-spclient.spotify.com/connect-state/v1/devices/hobs_abc';
@@ -75,6 +81,34 @@ const tests = {
     const p = page();
     assert.notEqual(p.window.navigator.mediaSession, p.nativeSession);
     assert.equal(typeof p.window.__mediaAction, 'function');
+  },
+  // コントロールセンターとメディアキーは WebKit の本物の mediaSession が受け持つ。曲の情報を渡し、操作は __mMedia へ
+  async webkit_session_gets_meta() {
+    const p = page();
+    p.window.__native.send({ type: 'meta', title: 'T', artist: 'A', album: 'B', art: 'https://i.scdn.co/image/x', playing: true, pos: 30000, dur: 200000 });
+    const s = p.nativeSession;
+    assert.equal(s.metadata.title, 'T');
+    assert.equal(s.metadata.artist, 'A');
+    assert.equal(s.metadata.album, 'B');
+    assert.equal(JSON.stringify(s.metadata.artwork), '[{"src":"https://i.scdn.co/image/x"}]');
+    assert.equal(s.playbackState, 'playing');
+    assert.deepEqual(s.positions.at(-1), { duration: 200, position: 30, playbackRate: 1 });
+    assert.deepEqual(p.posted.at(-1).type, 'meta');
+  },
+  // 長さが分からないときや、位置が長さを超えたときも投げない
+  async webkit_session_odd_positions() {
+    const p = page();
+    p.window.__native.send({ type: 'meta', title: 'T', artist: '', album: '', art: '', playing: false, pos: 5000, dur: 0 });
+    p.window.__native.send({ type: 'meta', title: 'T', artist: '', album: '', art: '', playing: false, pos: 9000, dur: 8000 });
+    assert.equal(p.nativeSession.playbackState, 'paused');
+    assert.equal(JSON.stringify(p.nativeSession.metadata.artwork), '[]');
+    assert.deepEqual(p.nativeSession.positions, [{ duration: 8, position: 8, playbackRate: 1 }]);
+  },
+  async webkit_session_actions() {
+    const p = page();
+    const h = p.nativeSession.handlers;
+    h.play(); h.pause(); h.nexttrack(); h.previoustrack(); h.seekto({ seekTime: 12.5 });
+    assert.deepEqual(p.calls, [['play'], ['pause'], ['next'], ['prev'], ['seek', 12500]]);
   },
 };
 
