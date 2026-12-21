@@ -21,7 +21,7 @@
 <tr><td><code>web</code></td><td>WKWebView を作る。UA・自動再生・非公開の設定・ページに入れるもの</td></tr>
 <tr><td><code>bridge</code></td><td><code>__mb.call</code> を送り、<code>bres</code> を id で待つ（準備の前は待ち、40 秒で打ち切る。ページを移ったら待っている呼び出しを失敗で返す）。<code>bstate</code>・<code>bready</code>・<code>bhealth</code>・<code>debug</code> を受ける</td></tr>
 <tr><td><code>store</code></td><td>設定（<code>~/Library/Application Support/spotfy/settings.json</code>）と覚えておく結果（<code>cache.json</code>）。キーと初めの値は Android と同じ。壊れたファイルは <code>settings.json.bad</code> として残す</td></tr>
-<tr><td><code>shim.js</code>（mediaSession）</td><td>コントロールセンターの「再生中」とメディアキー。WebKit は鳴っているページを自分でコントロールセンターに出し、アプリからは止められない。そこで WebKit の本物の <code>navigator.mediaSession</code> に、橋の <code>meta</code>（曲名・アーティスト・アルバム・ジャケット・位置・長さ）を入れ、操作（再生・一時停止・次・前・シーク）はページの <code>__mMedia</code> へ渡す。Web Player 自身には、Android と同じく <code>polyfill.js</code> の偽の mediaSession を見せる</td></tr>
+<tr><td><code>shim.js</code>（mediaSession）</td><td>コントロールセンターの「再生中」とメディアキー。WebKit は鳴っているページを自分でコントロールセンターに出し、アプリからは止められない。そこで WebKit の本物の <code>navigator.mediaSession</code> に、橋の <code>meta</code>（曲名・アーティスト・アルバム・ジャケット・位置・長さ）を入れ、操作（再生・一時停止・次・前・シーク）はページの <code>__mMedia</code> へ渡す。WebKit は音が鳴り始めてから操作の受け口を作り、それより前に付けた手続きを数えない（数えないと ±15 秒のボタンになる）ので、<code>meta</code> のたびに付け直す。Web Player 自身には、Android と同じく <code>polyfill.js</code> の偽の mediaSession を見せる</td></tr>
 <tr><td><code>log</code></td><td>デバッグログ（<code>~/Library/Logs/spotfy/debug-full.log</code>、8 MB で <code>.1</code> へ）。トークン・Cookie・<code>authorization</code> は伏せる</td></tr>
 <tr><td><code>ui</code></td><td>画面。色の名前と値は Android の <code>Theme.kt</code> と同じ</td></tr>
 </table>

@@ -9,9 +9,9 @@ const POLYFILL = fs.readFileSync(new URL('app/src/main/assets/polyfill.js', root
 
 function page({ fetchImpl } = {}) {
   const posted = [], fetched = [];
-  const handlers = {}, positions = [];
-  const nativeSession = { native: true, handlers, positions, metadata: null, playbackState: 'none',
-    setActionHandler(a, h) { handlers[a] = h; },
+  const handlers = {}, positions = [], set = [];
+  const nativeSession = { native: true, handlers, positions, set, metadata: null, playbackState: 'none',
+    setActionHandler(a, h) { handlers[a] = h; set.push(a); },
     setPositionState(st) { if (!(st.duration >= 0) || st.position > st.duration) throw new TypeError('bad position'); positions.push({ ...st }); } };
   const calls = [];
   const navigator = {};
@@ -103,6 +103,13 @@ const tests = {
     assert.equal(p.nativeSession.playbackState, 'paused');
     assert.equal(JSON.stringify(p.nativeSession.metadata.artwork), '[]');
     assert.deepEqual(p.nativeSession.positions, [{ duration: 8, position: 8, playbackRate: 1 }]);
+  },
+  // WebKit は音が鳴り始めてから操作の受け口を作り、それより前に付けた手続きを数えない（数えないと ±15 秒のボタンになる）。曲の知らせのたびに付け直す
+  async webkit_session_handlers_reapplied_on_meta() {
+    const p = page();
+    p.nativeSession.set.length = 0;
+    p.window.__native.send({ type: 'meta', title: 'T', artist: '', album: '', art: '', playing: true, pos: 0, dur: 1000 });
+    assert.deepEqual([...p.nativeSession.set].sort(), ['nexttrack', 'pause', 'play', 'previoustrack', 'seekto']);
   },
   async webkit_session_actions() {
     const p = page();

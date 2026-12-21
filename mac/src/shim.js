@@ -9,13 +9,16 @@
   // そこで本物の mediaSession には、橋が知らせる曲の情報を入れ、操作は __mMedia（Android の通知と同じ入り口）へ渡す
   var ms = navigator.mediaSession;
   var media = function (action, pos) { if (window.__mMedia) window.__mMedia.apply(null, pos === undefined ? [action] : [action, pos]); };
-  if (ms) {
+  // WebKit は音が鳴り始めてから操作の受け口を作り、それより前に付けた手続きを数えない（数えないと ±15 秒のボタンになる）。曲の知らせのたびに付け直す
+  var handle = function () {
     [['play', 'play'], ['pause', 'pause'], ['nexttrack', 'next'], ['previoustrack', 'prev']].forEach(function (a) {
       try { ms.setActionHandler(a[0], function () { media(a[1]); }); } catch (e) {}
     });
     try { ms.setActionHandler('seekto', function (d) { media('seek', Math.round(d.seekTime * 1000)); }); } catch (e) {}
-  }
+  };
+  if (ms) handle();
   var showMeta = function (m) {
+    handle();
     try {
       ms.metadata = new window.MediaMetadata({ title: m.title || '', artist: m.artist || '', album: m.album || '', artwork: m.art ? [{ src: m.art }] : [] });
       ms.playbackState = m.playing ? 'playing' : 'paused';
