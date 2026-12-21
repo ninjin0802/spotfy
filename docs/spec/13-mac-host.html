@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>13. macOS ホスト | spotfy 仕様書</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="layout">
+<nav><div class="brand"><i><b style="height:8px"></b><b style="height:14px"></b><b style="height:18px"></b><b style="height:12px"></b><b style="height:16px"></b></i>spotfy 仕様書</div>
+<div class="ver">バージョン 2.4.2</div><ol><li><a href="index.html">spotfy 仕様書</a></li><li><a href="01-overview.html">1. 概要</a></li><li><a href="02-architecture.html">2. アーキテクチャ</a></li><li><a href="03-directory.html">3. ディレクトリ構成</a></li><li><a href="04-android-host.html">4. Android ホスト</a></li><li><a href="05-bridge.html">5. ブリッジ</a></li><li><a href="06-ui.html">6. 画面（UI）</a></li><li><a href="07-playback.html">7. 再生と広告</a></li><li><a href="08-update.html">8. アプリ内アップデート</a></li><li><a href="09-settings-i18n.html">9. 設定と多言語</a></li><li><a href="10-diagnostics.html">10. 診断とログ</a></li><li><a href="11-build-release.html">11. ビルドとリリース</a></li><li><a href="12-security.html">12. セキュリティと制約</a></li><li><a href="13-mac-host.html" class="on">13. macOS ホスト</a></li></ol></nav>
+<main>
+<h1>13. macOS ホスト</h1>
+<p class="lead">Mac で同じしくみを動かす <code>mac/</code>（Rust・gpui）。利用者が自分の Mac で使うためのもので、配布はしない。</p>
+
+<h2>13.1 しくみ</h2>
+<p>gpui の窓の中に、見えない WKWebView（wry）を子として置き、Spotify Web Player を動かす。画面は gpui で描き、データの取得と再生の操作は Android と同じ <code>bridge.js</code> に任せる。</p>
+<table>
+<tr><th>部品</th><th>受け持つこと</th></tr>
+<tr><td><code>web</code></td><td>WKWebView を作る。UA・自動再生・非公開の設定・ページに入れるもの</td></tr>
+<tr><td><code>bridge</code></td><td><code>__mb.call</code> を送り、<code>bres</code> を id で待つ（準備の前は待ち、40 秒で打ち切る。ページを移ったら待っている呼び出しを失敗で返す）。<code>bstate</code>・<code>bready</code>・<code>bhealth</code>・<code>debug</code> を受ける</td></tr>
+<tr><td><code>store</code></td><td>設定（<code>~/Library/Application Support/spotfy/settings.json</code>）と覚えておく結果（<code>cache.json</code>）。キーと初めの値は Android と同じ。壊れたファイルは <code>settings.json.bad</code> として残す</td></tr>
+<tr><td><code>media</code></td><td>コントロールセンターの「再生中」とメディアキー。操作はページの <code>__mMedia</code> へ渡す</td></tr>
+<tr><td><code>log</code></td><td>デバッグログ（<code>~/Library/Logs/spotfy/debug-full.log</code>、8 MB で <code>.1</code> へ）。トークン・Cookie・<code>authorization</code> は伏せる</td></tr>
+<tr><td><code>ui</code></td><td>画面。色の名前と値は Android の <code>Theme.kt</code> と同じ</td></tr>
+</table>
+
+<h2>13.2 ページに入れるもの</h2>
+<p>open.spotify.com のメインフレームにだけ、この順で入れる。<code>polyfill.js</code> と <code>bridge.js</code> は Android と同じファイルを読み込む（写しは作らない）。</p>
+<ol>
+<li><code>mac/src/shim.js</code>：<code>window.__native</code> を作る。<code>send</code> は wry の IPC。<code>relay</code> は <code>polyfill.js</code> より先に控えた <code>fetch</code> で、Cookie を付けずに送る（Android は WebView が付ける X-Requested-With を避けるために端末から送り直すが、WKWebView は付けない）。<code>getSetting('deviceName')</code> は Mac のコンピューター名</li>
+<li><code>polyfill.js</code>：<code>__native</code> がもうあるので、Android との連絡口の部分は何もしない</li>
+<li><code>bridge.js</code></li>
+</ol>
+<p>IPC は open.spotify.com から届いたものだけ受け取る。ログインしていない（<code>sp_dc</code> の Cookie が無い）あいだは WebView を窓いっぱいに出し、Spotify のログインページを使う。</p>
+
+<h2>13.3 窓を隠しても止めないための設定</h2>
+<p>WKWebView は、窓が隠れるとページのタイマーを 1 秒ごとに遅らせる（つなぎ目の見張りは 50 ms ごと）。次の非公開の設定を false にすると 52 ms で動く（2026-12-22 に測った）。呼ぶ前に <code>respondsToSelector:</code> で確かめ、無ければログに <code>web.private &lt;名前&gt; missing</code> を残す。</p>
+<ul>
+<li>WKPreferences：<code>_setHiddenPageDOMTimerThrottlingEnabled:</code>・<code>_setHiddenPageDOMTimerThrottlingAutoIncreases:</code>・<code>_setPageVisibilityBasedProcessSuppressionEnabled:</code></li>
+<li>WKWebView：<code>_setWindowOcclusionDetectionEnabled:</code></li>
+</ul>
+
+<h2>13.4 既知の制約</h2>
+<ul>
+<li>DRM は FairPlay（Widevine は無い）。UA は Safari を名乗る</li>
+<li>WebKit は、ほかの要素が鳴っているあいだ、音ありの <code>play()</code> を <code>NotAllowedError</code> で断る。ギャップレスの 2 台目はこれに当たる（直すのは段階 5）</li>
+<li>非公開の設定は、macOS の更新で無くなることがある</li>
+<li>版の番号は <code>mac/Cargo.toml</code> の <code>version</code>。<code>VERSION</code>・<code>MIN_VERSION</code>・<code>release.sh</code> とは別</li>
+</ul>
+
+<div class="pager"><a href="12-security.html">← 12. セキュリティと制約</a><span></span></div>
+</main>
+</div>
+</body>
+</html>
