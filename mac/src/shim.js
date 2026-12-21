@@ -23,4 +23,6 @@
       return name in settings ? settings[name] : fallback;
     }
   };
+  // 読み直すたびにアプリへ知らせる（アプリは待っている呼び出しを失敗で返す）
+  send({ type: 'page' });
 })();

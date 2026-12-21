@@ -65,6 +65,11 @@ const tests = {
     p.window.__native.setPlaying(true);
     assert.deepEqual(p.posted.at(-1), { type: 'playing', value: true });
   },
+  // ページを読み直すたびに知らせる（待っている呼び出しを、アプリが失敗で返せるように）
+  async page_hello() {
+    const p = page();
+    assert.deepEqual(p.posted[0], { type: 'page' });
+  },
   // Android と同じく、再生の操作は polyfill の偽の mediaSession を通す（WebKit のものは使わない）
   async media_session_is_polyfilled() {
     const p = page();

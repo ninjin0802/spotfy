@@ -2,22 +2,145 @@
 mod bridge;
 mod page;
 mod store;
+mod web;
 
+use bridge::{Bridge, PageEvent, PlayerState};
+use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
-    App, Bounds, Context, TitlebarOptions, Window, WindowBounds, WindowOptions, div,
-    TaskExt as _, prelude::*, px, rgb, size,
+    App, AsyncApp, Bounds, Context, Task, TaskExt as _, TitlebarOptions, WeakEntity, Window, WindowBounds,
+    WindowOptions, div, prelude::*, px, rgb, size,
 };
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use store::Store;
+use web::Web;
 
-struct Root;
+/// SPOTFY_PROBE=1 のときだけ入れる計測（50 ms のタイマーが実際に何 ms ごとに動くか）
+const PROBE: &str = r#"if (location.host === 'open.spotify.com' && window.top === window) {
+  let last = performance.now(), n = 0, sum = 0, max = 0;
+  setInterval(() => { const now = performance.now(), d = now - last; last = now; n++; sum += d; if (d > max) max = d; }, 50);
+  setInterval(() => {
+    window.webkit.messageHandlers.spotfy.postMessage(JSON.stringify({ type: 'debug', event: 'probe.tick50', detail: 'avg=' + Math.round(sum / Math.max(n, 1)) + ' max=' + Math.round(max) + ' hidden=' + document.hidden }));
+    n = 0; sum = 0; max = 0;
+  }, 5000);
+}"#;
+
+struct Root {
+    web: Web,
+    bridge: Arc<Bridge>,
+    /// まだ確かめていなければ None
+    logged_in: Option<bool>,
+    ready: bool,
+    host: String,
+    state: Option<PlayerState>,
+    _tasks: Vec<Task<()>>,
+}
+
+impl Root {
+    fn new(store: &Store, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let (ipc_tx, mut ipc_rx) = mpsc::unbounded::<String>();
+        let mut scripts = vec![page::init_script(&store.settings_json(), &computer_name())];
+        if std::env::var("SPOTFY_PROBE").as_deref() == Ok("1") {
+            scripts.push(PROBE.into());
+        }
+        // ログインしているかは Cookie を読むまで分からないので、まず Web Player を開く（ログインしていなければ 1 秒以内にログインへ移る）
+        let (web, missing) = Web::new(&scripts, ipc_tx, web::HOME_URL, window, cx).expect("WKWebView を作れない");
+        for name in missing {
+            eprintln!("web.private {name} missing");
+        }
+        // 橋がページで動かすコードは、メインスレッドで WebView に渡す
+        let (eval_tx, mut eval_rx) = mpsc::unbounded::<String>();
+        let bridge = Arc::new(Bridge::new(Arc::new(move |js| { eval_tx.unbounded_send(js).ok(); })));
+
+        let ipc = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            while let Some(msg) = ipc_rx.next().await {
+                if this.update(cx, |this, cx| this.on_ipc(&msg, cx)).is_err() { break; }
+            }
+        });
+        let evals = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            while let Some(js) = eval_rx.next().await {
+                if this.update(cx, |this, _| this.web.eval(&js)).is_err() { break; }
+            }
+        });
+        let tick = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| loop {
+            cx.background_executor().timer(Duration::from_secs(1)).await;
+            let Ok(cookie) = this.update(cx, |this, cx| this.tick(cx)) else { break };
+            let logged_in = cookie.await.unwrap_or(false);
+            if this.update(cx, |this, cx| this.set_logged_in(logged_in, cx)).is_err() { break; }
+        });
+        Root { web, bridge, logged_in: None, ready: false, host: String::new(), state: None, _tasks: vec![ipc, evals, tick] }
+    }
+
+    fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
+        if msg == r#"{"type":"page"}"# {
+            self.bridge.reset();
+            self.ready = false;
+            return;
+        }
+        match self.bridge.on_message(msg) {
+            Some(PageEvent::Ready) => { self.ready = true; eprintln!("bridge.ready"); cx.notify(); }
+            Some(PageEvent::State(s)) => { self.state = Some(s); cx.notify(); }
+            Some(PageEvent::Health(m)) => eprintln!("bridge.health {}", if m.is_empty() { "ok".into() } else { m.join(", ") }),
+            Some(PageEvent::Debug { event, detail }) => eprintln!("{event} {detail}"),
+            _ => {}
+        }
+    }
+
+    /// 1 秒ごと：古い呼び出しの打ち切り、ページの移動の見張り、ログインの確かめ
+    fn tick(&mut self, _cx: &mut Context<Self>) -> futures::channel::oneshot::Receiver<bool> {
+        self.bridge.expire(Instant::now());
+        let host = self.web.url().and_then(|u| u.split('/').nth(2).map(str::to_string)).unwrap_or_default();
+        if host != self.host {
+            // open.spotify.com を離れたら、橋はもういない
+            if self.host == "open.spotify.com" { self.bridge.reset(); self.ready = false; }
+            self.host = host;
+        }
+        self.web.is_logged_in()
+    }
+
+    fn set_logged_in(&mut self, logged_in: bool, cx: &mut Context<Self>) {
+        if Some(logged_in) == self.logged_in { return; }
+        self.logged_in = Some(logged_in);
+        eprintln!("login {logged_in}");
+        if logged_in && self.host != "open.spotify.com" { self.web.load(web::HOME_URL); }
+        if !logged_in && self.host == "open.spotify.com" { self.web.load(web::LOGIN_URL); }
+        cx.notify();
+    }
+}
 
 impl Render for Root {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().bg(rgb(0x121212))
+        // ログインしていないあいだは WebView を窓いっぱいに出し、ログインできたら 1×1 にして隠す
+        let web = if self.logged_in == Some(true) {
+            div().absolute().top_0().left_0().size(px(1.)).child(self.web.view.clone())
+        } else {
+            div().absolute().top_0().left_0().size_full().child(self.web.view.clone())
+        };
+        let title = match &self.state {
+            Some(s) if s.has => format!("{} — {}", s.title, s.artist),
+            _ if self.ready => "準備できた".into(),
+            _ => "読み込み中…".into(),
+        };
+        div().size_full().relative().bg(rgb(0x121212)).text_color(rgb(0xffffff))
+            .child(div().p_4().child(title))
+            .child(web)
     }
+}
+
+fn computer_name() -> String {
+    std::process::Command::new("scutil").args(["--get", "ComputerName"]).output().ok()
+        .and_then(|o| String::from_utf8(o.stdout).ok()).map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty()).unwrap_or_else(|| "Mac".into())
+}
+
+fn data_dir() -> PathBuf {
+    PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/Application Support/spotfy")
 }
 
 fn main() {
     gpui_platform::application().run(|cx: &mut App| {
+        let store = Store::open(&data_dir());
         let bounds = Bounds::centered(None, size(px(900.), px(640.)), cx);
         cx.open_window(
             WindowOptions {
@@ -25,7 +148,7 @@ fn main() {
                 titlebar: Some(TitlebarOptions { title: Some("spotfy".into()), ..Default::default() }),
                 ..Default::default()
             },
-            |_, cx| cx.new(|_| Root),
+            move |window, cx| cx.new(|cx| Root::new(&store, window, cx)),
         )
         .detach_and_log_err(cx);
         cx.activate(true);
