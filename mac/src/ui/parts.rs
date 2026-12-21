@@ -1,0 +1,89 @@
+// 画面の共通の部品（Android の Components.kt と、HomeScreen.kt の ShelfRow・Screens.kt の TrackRow）
+use crate::Root;
+use crate::model::{Shelf, Track};
+use crate::theme::Colors;
+use gpui::{Animation, AnimationExt as _, AnyElement, Context, ElementId, FontWeight, SharedString, div, img, prelude::*, px, rgb};
+use std::time::Duration;
+
+/// m:ss
+pub fn fmt_time(ms: u64) -> String {
+    let sec = ms / 1000;
+    format!("{}:{:02}", sec / 60, sec % 60)
+}
+
+/// ジャケット。画像が無い・読めないときは Card2 の四角
+pub fn cover(url: &str, size: f32, round: bool, c: Colors) -> AnyElement {
+    let base = div().size(px(size)).flex_none().overflow_hidden().bg(rgb(c.card2));
+    let base = if round { base.rounded_full() } else { base.rounded(px(4.)) };
+    if url.is_empty() { return base.into_any_element(); }
+    base.child(img(SharedString::from(url.to_string())).size_full()).into_any_element()
+}
+
+/// 中央に Sub 15 の文字
+pub fn placeholder(text: &str, c: Colors) -> AnyElement {
+    div().size_full().flex().items_center().justify_center().text_size(px(15.)).text_color(rgb(c.sub)).child(text.to_string()).into_any_element()
+}
+
+/// 10 の点 3 つ。1200 ms で 1 回り、点ごとに 160 ms ずらす
+pub fn loading_dots(c: Colors, height: f32) -> AnyElement {
+    let dot = |i: usize| {
+        div().size(px(10.)).rounded_full().bg(rgb(c.sub)).with_animation(
+            ElementId::from(("dot", i)),
+            Animation::new(Duration::from_millis(1200)).repeat(),
+            move |d, t| {
+                let t = (t - i as f32 * 160.0 / 1200.0).rem_euclid(1.0);
+                d.opacity(0.3 + 0.7 * (1.0 - (t * 2.0 - 1.0).abs()))
+            },
+        )
+    };
+    div().w_full().h(px(height)).flex().items_center().justify_center().gap(px(8.)).children((0..3).map(dot)).into_any_element()
+}
+
+/// チップ。選んでいれば Accent に OnAccent、ほかは Card2
+pub fn chip(id: impl Into<ElementId>, label: &str, selected: bool, c: Colors) -> gpui::Stateful<gpui::Div> {
+    div().id(id).px(px(14.)).py(px(7.)).rounded_full().cursor_pointer().text_size(px(14.))
+        .bg(rgb(if selected { c.accent } else { c.card2 })).text_color(rgb(if selected { c.on_accent } else { c.fg }))
+        .child(label.to_string())
+}
+
+/// 見出し 22 太字と、横に流れるカード（幅 150・画像 150・タイトル 14・subtitle 13 の 2 行・間 12）
+pub fn shelf_row(key: &str, shelf: &Shelf, c: Colors, cx: &mut Context<Root>) -> AnyElement {
+    let cards = shelf.items.iter().enumerate().map(|(i, card)| {
+        let uri = card.uri.clone();
+        div().id(ElementId::from(SharedString::from(format!("{key}-{i}")))).w(px(150.)).flex_none().flex().flex_col().gap_1().cursor_pointer()
+            .on_click(cx.listener(move |this, _, _, cx| this.open(&uri, cx)))
+            .child(cover(&card.image, 150., card.round, c))
+            .child(div().mt_1().text_size(px(14.)).text_color(rgb(c.fg)).truncate().child(card.title.clone()))
+            .child(div().text_size(px(13.)).text_color(rgb(c.sub)).line_clamp(2).child(card.subtitle.clone()))
+    });
+    div().flex().flex_col().gap_3().mt_6()
+        .when(!shelf.title.is_empty(), |d| d.child(div().px_4().text_size(px(22.)).font_weight(FontWeight::BOLD).child(shelf.title.clone())))
+        .child(div().id(ElementId::from(SharedString::from(format!("{key}-row")))).flex().gap(px(12.)).px_4().overflow_x_scroll().children(cards))
+        .into_any_element()
+}
+
+/// 曲の行（画像 48・16/13）。current ならタイトルを Accent に
+pub fn track_row(key: &str, t: &Track, index: Option<usize>, current: bool, c: Colors, on_click: impl Fn(&mut Root, &mut Context<Root>) + 'static, cx: &mut Context<Root>) -> AnyElement {
+    div().id(ElementId::from(SharedString::from(key.to_string()))).flex().items_center().gap_3().px_4().py(px(6.)).cursor_pointer()
+        .hover(|s| s.bg(rgb(c.card2)))
+        .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
+        .when_some(index, |d, i| d.child(div().w(px(20.)).text_size(px(15.)).text_color(rgb(c.sub)).child((i + 1).to_string())))
+        .when(!t.image.is_empty(), |d| d.child(cover(&t.image, 48., false, c)))
+        .child(div().flex().flex_col().min_w_0().flex_1()
+            .child(div().text_size(px(16.)).truncate().text_color(rgb(if current { c.accent } else { c.fg })).child(t.title.clone()))
+            .child(div().text_size(px(13.)).truncate().text_color(rgb(c.sub)).child(t.artist.clone())))
+        .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fmt_time_cases() {
+        assert_eq!(fmt_time(0), "0:00");
+        assert_eq!(fmt_time(61_000), "1:01");
+        assert_eq!(fmt_time(59_999), "0:59");
+        assert_eq!(fmt_time(3_600_000), "60:00");
+    }
+}

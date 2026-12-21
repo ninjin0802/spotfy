@@ -1,4 +1,5 @@
 pub mod mini_player;
+pub mod parts;
 pub mod sidebar;
 
 use crate::Root;
