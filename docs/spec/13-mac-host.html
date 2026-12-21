@@ -42,11 +42,26 @@
 <li>WKWebView：<code>_setWindowOcclusionDetectionEnabled:</code></li>
 </ul>
 
-<h2>13.4 既知の制約</h2>
+<h2>13.4 画面</h2>
+<p>Android の Classic の画面を、Mac の窓に合わせて並べ替える。色・文字の大きさ・余白は Android と同じ数（dp をそのまま px）。</p>
+<ul>
+<li>左に幅 240 の一覧：上にホーム・検索・ライブラリ（Android の下のタブの代わり）、その下にライブラリの中身（先頭は「お気に入りの曲」）</li>
+<li>真ん中に画面、下にミニプレーヤー。ミニプレーヤーを押すと全画面プレーヤーが窓を覆う</li>
+<li>タブごとにページを積む。同じタブをもう一度押すと積んだページを空にする</li>
+<li>戻る：⌘[・Esc・マウスの戻るボタン。全画面プレーヤー → 検索の入力 → ライブラリ内の検索 → 積んだページ → ホームの順に閉じる</li>
+<li>⌘F：検索を開いて入力欄にフォーカス。Space は入力欄の外でだけ再生／一時停止</li>
+<li>検索：打つのが 220 ms 止まったら検索し、古い返事は捨てる。入力欄は自前（日本語の変換も通す）</li>
+<li>アイコンは Android の <code>Theme.kt</code>（<code>ClassicIcons</code>・<code>GlassIcons</code>）と <code>Screens.kt</code>（<code>LibIcons</code>）のパスを、ビルドのときに SVG にする（写しを持たない）</li>
+<li>画像は <code>*.scdn.co</code>・<code>*.spotifycdn.com</code> の https だけを取りに行く（ユーザー名・ポートの付いた URL は断る）。リダイレクトは追わず、8 MB で打ち切る</li>
+<li>ホーム・ライブラリ・ジャンル・前回の曲（一時停止として）・ページ（新しい 40 件）は前回の結果を覚え、準備ができる前から出す</li>
+</ul>
+
+<h2>13.5 既知の制約</h2>
 <ul>
 <li>DRM は FairPlay（Widevine は無い）。UA は Safari を名乗る</li>
 <li>WebKit は、ほかの要素が鳴っているあいだ、音ありの <code>play()</code> を <code>NotAllowedError</code> で断る。ギャップレスの 2 台目はこれに当たる（直すのは段階 5）</li>
 <li>非公開の設定は、macOS の更新で無くなることがある</li>
+<li>ジャンルのタイルの画像は回さない（gpui の画像は回せない）</li>
 <li>版の番号は <code>mac/Cargo.toml</code> の <code>version</code>。<code>VERSION</code>・<code>MIN_VERSION</code>・<code>release.sh</code> とは別</li>
 </ul>
 
