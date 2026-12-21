@@ -16,6 +16,7 @@ mod lyrics;
 mod page;
 mod seek;
 mod settings;
+mod sleep;
 mod store;
 mod theme;
 mod toast;
@@ -109,6 +110,9 @@ pub(crate) struct Root {
     pub(crate) queue: Option<queue::Queue>,
     pub(crate) queue_edit: bool,
     pub(crate) qdrag: Option<ui::queue::QDrag>,
+    /// おやすみタイマー（落とすと止まる）
+    timer: sleep::SleepTimer,
+    timer_task: Option<Task<()>>,
     /// 全画面プレーヤーの下の「アーティストについて」（アーティストの URI ごと）と「次に再生」（曲の URI ごと）
     pub(crate) about: Option<(String, Option<model::About>)>,
     pub(crate) next_up: Option<(String, Option<model::Track>)>,
@@ -186,7 +190,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), art_pending: Default::default(), lyrics: None, queue_for: String::new(), queue: None, queue_edit: false, qdrag: None, about: None, next_up: None, lyrics_open: false, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), art_pending: Default::default(), lyrics: None, queue_for: String::new(), queue: None, queue_edit: false, qdrag: None, timer: Default::default(), timer_task: None, about: None, next_up: None, lyrics_open: false, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -468,8 +472,33 @@ impl Root {
         }
     }
 
-    /// shortcut: おやすみタイマーは段階 3 の Task 10 で作る。それまでは無し
-    pub(crate) fn timer_minutes_left(&self) -> Option<u64> { None }
+    /// タイマーの残りの分（掛けていなければ None）
+    pub(crate) fn timer_minutes_left(&self) -> Option<u64> { self.timer.ends_at.map(|_| self.timer.minutes_left(Instant::now())) }
+
+    /// おやすみタイマーを掛ける（前のは落とす）。0 なら切る。時間が来たら一時停止して切る
+    pub(crate) fn set_timer(&mut self, min: u64, cx: &mut Context<Self>) {
+        self.timer_task = None;
+        self.sheet = None;
+        if min == 0 {
+            self.timer.ends_at = None;
+            self.toast(tr("タイマーをオフにしました", "Sleep timer turned off"), cx);
+            return;
+        }
+        let d = Duration::from_secs(min * 60);
+        self.timer.ends_at = Some(Instant::now() + d);
+        self.timer_task = Some(cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(d).await;
+            let _ = this.update(cx, |this, cx| {
+                note(&this.log, "sleep.fire", "");
+                this.timer.ends_at = None;
+                this.timer_task = None;
+                this.simple("pause", cx);
+                cx.notify();
+            });
+        }));
+        let label = sleep::duration_label(min);
+        self.toast(&if i18n::is_ja() { format!("{label}後に停止します") } else { format!("Stopping in {label}") }, cx);
+    }
 
     /// 下に少しのあいだお知らせを出す
     pub(crate) fn toast(&mut self, text: &str, cx: &mut Context<Self>) {
