@@ -15,7 +15,7 @@
 <p class="lead">Mac で同じしくみを動かす <code>mac/</code>（Rust・gpui）。利用者が自分の Mac で使うためのもので、配布はしない。</p>
 
 <h2>13.1 しくみ</h2>
-<p>gpui の窓の中に、見えない WKWebView（wry）を子として置き、Spotify Web Player を動かす。画面は gpui で描き、データの取得と再生の操作は Android と同じ <code>bridge.js</code> に任せる。</p>
+<p>gpui の窓の中に、見えない WKWebView（objc2 で直接作る）を子として置き、Spotify Web Player を動かす。ログインしていないあいだと、ログインしていても open.spotify.com の外へ移されたあいだは、WebView を窓いっぱいに出す。ページのプロセス（WebContent）が落ちたら、ページを読み直す（Android の <code>onRenderProcessGone</code> と同じ）。画面は gpui で描き、データの取得と再生の操作は Android と同じ <code>bridge.js</code> に任せる。</p>
 <table>
 <tr><th>部品</th><th>受け持つこと</th></tr>
 <tr><td><code>web</code></td><td>WKWebView を作る。UA・自動再生・非公開の設定・ページに入れるもの</td></tr>
@@ -29,7 +29,7 @@
 <h2>13.2 ページに入れるもの</h2>
 <p>open.spotify.com のメインフレームにだけ、この順で入れる。<code>polyfill.js</code> と <code>bridge.js</code> は Android と同じファイルを読み込む（写しは作らない）。</p>
 <ol>
-<li><code>mac/src/shim.js</code>：<code>window.__native</code> を作る。<code>send</code> は wry の IPC。<code>relay</code> は <code>polyfill.js</code> より先に控えた <code>fetch</code> で、Cookie を付けずに送る（Android は WebView が付ける X-Requested-With を避けるために端末から送り直すが、WKWebView は付けない）。<code>getSetting('deviceName')</code> は Mac のコンピューター名</li>
+<li><code>mac/src/shim.js</code>：<code>window.__native</code> を作る。<code>send</code> は <code>window.webkit.messageHandlers.spotfy</code>（open.spotify.com のメインフレームからのものだけ受け取る）。<code>relay</code> は <code>polyfill.js</code> より先に控えた <code>fetch</code> で、Cookie を付けずに送る（Android は WebView が付ける X-Requested-With を避けるために端末から送り直すが、WKWebView は付けない）。<code>getSetting('deviceName')</code> は Mac のコンピューター名</li>
 <li><code>polyfill.js</code>：<code>__native</code> がもうあるので、Android との連絡口の部分は何もしない</li>
 <li><code>bridge.js</code></li>
 </ol>

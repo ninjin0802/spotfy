@@ -94,6 +94,14 @@ impl Root {
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
+        if msg == web::CRASHED {
+            // ページのプロセスが落ちると白紙のまま何も届かない。読み直す（Android の onRenderProcessGone と同じ）
+            note(&self.log, "web.crashed", "");
+            self.bridge.reset();
+            self.ready = false;
+            self.web.load(if self.logged_in == Some(false) { web::LOGIN_URL } else { web::HOME_URL });
+            return;
+        }
         if msg == r#"{"type":"page"}"# {
             self.bridge.reset();
             self.ready = false;
@@ -109,13 +117,14 @@ impl Root {
     }
 
     /// 1 秒ごと：古い呼び出しの打ち切り、ページの移動の見張り、ログインの確かめ
-    fn tick(&mut self, _cx: &mut Context<Self>) -> futures::channel::oneshot::Receiver<bool> {
+    fn tick(&mut self, cx: &mut Context<Self>) -> futures::channel::oneshot::Receiver<bool> {
         self.bridge.expire(Instant::now());
         let host = self.web.url().and_then(|u| u.split('/').nth(2).map(str::to_string)).unwrap_or_default();
         if host != self.host {
             // open.spotify.com を離れたら、橋はもういない
             if self.host == "open.spotify.com" { self.bridge.reset(); self.ready = false; }
             self.host = host;
+            cx.notify();
         }
         self.web.is_logged_in()
     }
@@ -133,7 +142,7 @@ impl Root {
 impl Render for Root {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // ログインしていないあいだは WebView を窓いっぱいに出し、ログインできたら 1×1 にして隠す
-        let web = if self.logged_in == Some(true) {
+        let web = if web_hidden(self.logged_in, &self.host) {
             div().absolute().top_0().left_0().size(px(1.)).child(self.web.view.clone())
         } else {
             div().absolute().top_0().left_0().size_full().child(self.web.view.clone())
@@ -149,6 +158,11 @@ impl Render for Root {
             .child(ui::mini_player::mini_player(self.state.as_ref(), self.ready, c, on))
             .child(web)
     }
+}
+
+/// WebView を 1×1 に隠すか。ログインしていても Web Player の外へ移されたら、何が出ているか見えるように出す
+fn web_hidden(logged_in: Option<bool>, host: &str) -> bool {
+    logged_in == Some(true) && host == "open.spotify.com"
 }
 
 /// bridge.js のメソッドを呼ぶ。失敗はログに残す
@@ -228,4 +242,18 @@ fn main() {
         .detach_and_log_err(cx);
         cx.activate(true);
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // ログインしたまま別のページ（ログインのし直し・Premium の案内など）へ移されたら、隠したままにしない
+    #[test]
+    fn web_shown_when_logged_in_but_off_player() {
+        assert!(web_hidden(Some(true), "open.spotify.com"));
+        assert!(!web_hidden(Some(true), "accounts.spotify.com"));
+        assert!(!web_hidden(Some(false), "open.spotify.com"));
+        assert!(!web_hidden(None, ""));
+    }
 }

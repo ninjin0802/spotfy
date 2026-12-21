@@ -27,7 +27,7 @@ Android 版（2.7.0）と同じ画面と機能を、Mac でも使えるように
 
 ## 制約（2026-12-22 の試作で確かめたこと）
 
-- WKWebView（wry）で FairPlay が使え、Spotify は DRM 付きで鳴る。Widevine は無い。UA は Safari を名乗る
+- WKWebView で FairPlay が使え、Spotify は DRM 付きで鳴る。Widevine は無い。UA は Safari を名乗る
 - 窓を隠すと、ページのタイマーが 50 ms から 1000 ms に遅れる。次の非公開の設定を false にすると 52 ms に戻る
   - WKPreferences：`_setHiddenPageDOMTimerThrottlingEnabled:`、`_setHiddenPageDOMTimerThrottlingAutoIncreases:`、`_setPageVisibilityBasedProcessSuppressionEnabled:`
   - WKWebView：`_setWindowOcclusionDetectionEnabled:`
@@ -60,14 +60,14 @@ Android 版（2.7.0）と同じ画面と機能を、Mac でも使えるように
 ### ページに入れるもの（この順で、open.spotify.com のメインフレームにだけ）
 
 1. Mac の連絡口（Rust の中の短い JS）。ページの `fetch` を `polyfill.js` より先に控えておき、`window.__native` を作る
-   - `send(msg)`：wry の IPC で Rust へ
+   - `send(msg)`：`window.webkit.messageHandlers.spotfy` で Rust へ
    - `relay(id, url, method, headers, body)`：控えた `fetch` でそのまま送り、`__relayDone(id, status, contentType, body)` を呼ぶ（失敗は status 0）。Android は X-Requested-With を避けるために端末から送り直すが、Mac は WebView が余計なヘッダーを付けないので、ページの中で足りる
    - `setPlaying`・`setSetting`・`getSetting`：設定は起動時に JSON で埋め込み、変えたら IPC で Rust に知らせる
    - `deviceName` には Mac のコンピューター名を入れる（ほかの機器から「Web Player (Safari)」ではなくこの名前で見える）
 2. `polyfill.js`（そのまま）。2 つ目の部分は `__native` がもうあるので何もしない。1 つ目の部分が `navigator.mediaSession` を横取りし、3 つ目の部分が `__mConnect` を作る
 3. `bridge.js`（そのまま。下の `seamStart` の直しだけ）
 
-ログインしていない（`sp_dc` の Cookie が無い）あいだは、Android と同じように WebView を窓いっぱいに出して、Spotify のログインページをそのまま使う。ログインできたら 1×1 に戻して、ネイティブの画面を出す。Cookie は WKWebView の永続のデータストアに置く。ログアウトは、そのデータストアを消す。
+ログインしていない（`sp_dc` の Cookie が無い）あいだは、Android と同じように WebView を窓いっぱいに出して、Spotify のログインページをそのまま使う。ログインできたら 1×1 に戻して、ネイティブの画面を出す。ログインしていても open.spotify.com の外へ移されたら、窓いっぱいに出す。Cookie は WKWebView の永続のデータストアに置く。ログアウトは、そのデータストアを消す。
 
 | 部品 | 受け持つこと | Android でいうと |
 |---|---|---|
@@ -139,6 +139,6 @@ Android の設定から、Mac で意味の無いもの（モバイル回線の�
 
 ## 作る人に任せること
 
-- `wry` を使うか、`objc2-web-kit` で WKWebView を直接作るか（gpui の窓に子として置ければどちらでもよい）
+- ~~`wry` を使うか、`objc2-web-kit` で WKWebView を直接作るか~~ → 段階 1 で、objc2 の `msg_send` で直接作ることにした
 - 画像の読み込みと覚えておく量の上限
 - 部品の分け方、ファイルの分け方

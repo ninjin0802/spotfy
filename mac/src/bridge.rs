@@ -100,7 +100,7 @@ struct Pending {
 struct Inner {
     ready: bool,
     /// 準備ができる前に頼まれた呼び出し
-    queued: Vec<String>,
+    queued: Vec<(u64, String)>,
     pending: HashMap<u64, Pending>,
 }
 
@@ -122,7 +122,7 @@ impl Bridge {
         let send_now = {
             let mut g = self.inner.lock().unwrap();
             g.pending.insert(id, Pending { tx, at: Instant::now() });
-            if !g.ready { g.queued.push(script.clone()); }
+            if !g.ready { g.queued.push((id, script.clone())); }
             g.ready
         };
         if send_now { (self.eval)(script); }
@@ -138,7 +138,9 @@ impl Bridge {
                 let queued = {
                     let mut g = self.inner.lock().unwrap();
                     g.ready = true;
-                    std::mem::take(&mut g.queued)
+                    // 打ち切った（pending に無い）ものは送らない
+                    let q = std::mem::take(&mut g.queued);
+                    q.into_iter().filter(|(id, _)| g.pending.contains_key(id)).map(|(_, s)| s).collect::<Vec<_>>()
                 };
                 queued.into_iter().for_each(|s| (self.eval)(s));
                 PageEvent::Ready
@@ -267,6 +269,20 @@ mod tests {
         b.expire(Instant::now() + Duration::from_secs(41));
         assert_eq!(block_on(f), Err(BridgeError::Timeout));
         assert_eq!(block_on(g), Err(BridgeError::Timeout));
+    }
+
+    // 打ち切った呼び出しは、あとで準備ができても動かさない（⏭ を何度も押した分が、まとめて動かない）
+    #[test]
+    fn expired_queued_call_is_not_sent_later() {
+        let (b, sent) = bridge();
+        let f = b.call("next", json!({}));
+        b.expire(Instant::now() + Duration::from_secs(41));
+        assert_eq!(block_on(f), Err(BridgeError::Timeout));
+        let _g = b.call("prev", json!({}));
+        b.on_message(r#"{"type":"bready"}"#);
+        let sent = sent.lock().unwrap();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(args_of(&sent[0]).0, json!("prev"));
     }
 
     #[test]

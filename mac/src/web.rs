@@ -18,6 +18,8 @@ pub const LOGIN_URL: &str = "https://accounts.spotify.com/login?continue=https%3
 const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
 /// ページからの知らせの名前（shim.js の window.webkit.messageHandlers.spotfy）
 const HANDLER: &str = "spotfy";
+/// ページのプロセス（WebContent）が落ちたときに、ページからの知らせと同じ口へ流す合図
+pub const CRASHED: &str = r#"{"type":"webcontent-crashed"}"#;
 
 /// 窓が隠れてもタイマーを遅らせない・ページを止めないための、非公開の設定（WKPreferences）
 const PRIVATE_PREFS: [(&str, fn(&AnyObject) -> bool); 3] = [
@@ -63,12 +65,15 @@ impl Web {
                 let script: Retained<AnyObject> = msg_send![script, initWithSource: &*NSString::from_str(src), injectionTime: 0isize, forMainFrameOnly: true];
                 let _: () = msg_send![&*ucc, addUserScript: &*script];
             }
-            let _: () = msg_send![&*ucc, addScriptMessageHandler: &*receiver(ipc), name: &*NSString::from_str(HANDLER)];
+            // 受け取り口は userContentController が持ち続ける。navigationDelegate は弱い参照なので、同じものを渡す
+            let recv = receiver(ipc);
+            let _: () = msg_send![&*ucc, addScriptMessageHandler: &*recv, name: &*NSString::from_str(HANDLER)];
             let store: Retained<AnyObject> = msg_send![&*config, websiteDataStore];
 
             let web: Allocated<AnyObject> = msg_send![class!(WKWebView), alloc];
             let web: Retained<AnyObject> = msg_send![web, initWithFrame: NSRect::ZERO, configuration: &*config];
             let _: () = msg_send![&*web, setCustomUserAgent: &*NSString::from_str(UA)];
+            let _: () = msg_send![&*web, setNavigationDelegate: &*recv];
             if !set_off(&web, sel!(_setWindowOcclusionDetectionEnabled:)) { missing.push("_setWindowOcclusionDetectionEnabled:"); }
             (web, store)
         };
@@ -121,21 +126,31 @@ impl Web {
     }
 }
 
-/// ページからの知らせを受け取るオブジェクト。open.spotify.com のメインフレームから来た文字列だけを通す
+/// ページからの知らせを受け取るオブジェクト。open.spotify.com のメインフレームから来た文字列だけを通す。
+/// ページのプロセスが落ちたときも、ここから CRASHED を流す（navigationDelegate を兼ねる）
 fn receiver(sender: mpsc::UnboundedSender<String>) -> Retained<AnyObject> {
     const SENDER: &CStr = c"sender";
+    fn sender_of(this: &AnyObject) -> Option<&mpsc::UnboundedSender<String>> {
+        let ivar = this.class().instance_variable(SENDER)?;
+        // SAFETY: ivar には下で置いた送り口があり、解放しない
+        Some(unsafe { &*(*ivar.load::<*mut c_void>(this)).cast::<mpsc::UnboundedSender<String>>() })
+    }
+    extern "C" fn crashed(this: &AnyObject, _: Sel, _: *mut AnyObject) {
+        if let Some(sender) = sender_of(this) { sender.unbounded_send(CRASHED.into()).ok(); }
+    }
     extern "C" fn received(this: &AnyObject, _: Sel, _: *mut AnyObject, message: *mut AnyObject) {
-        let Some(ivar) = this.class().instance_variable(SENDER) else { return };
-        // SAFETY: ivar には下で置いた送り口がある。WebKit は生きている WKScriptMessage を渡す
+        let Some(sender) = sender_of(this) else { return };
+        // SAFETY: WebKit は生きている WKScriptMessage を渡す
         unsafe {
-            let sender = &*(*ivar.load::<*mut c_void>(this)).cast::<mpsc::UnboundedSender<String>>();
             let frame: Retained<AnyObject> = msg_send![message, frameInfo];
             let main: bool = msg_send![&*frame, isMainFrame];
             let origin: Retained<AnyObject> = msg_send![&*frame, securityOrigin];
             let protocol: Retained<NSString> = msg_send![&*origin, protocol];
             let host: Retained<NSString> = msg_send![&*origin, host];
             if !main || protocol.to_string() != "https" || host.to_string() != "open.spotify.com" { return; }
-            let body: Retained<AnyObject> = msg_send![message, body];
+            // postMessage(undefined) などで nil が来ても落ちない
+            let body: Option<Retained<AnyObject>> = msg_send![message, body];
+            let Some(body) = body else { return };
             let is_text: bool = msg_send![&*body, isKindOfClass: class!(NSString)];
             if !is_text { return; }
             let text: &NSString = &*(Retained::as_ptr(&body) as *const NSString);
@@ -148,6 +163,8 @@ fn receiver(sender: mpsc::UnboundedSender<String>) -> Retained<AnyObject> {
         b.add_ivar::<*mut c_void>(SENDER);
         // SAFETY: -userContentController:didReceiveScriptMessage: と同じ形
         unsafe { b.add_method(sel!(userContentController:didReceiveScriptMessage:), received as extern "C" fn(_, _, _, _)) };
+        // SAFETY: WKNavigationDelegate の -webViewWebContentProcessDidTerminate: と同じ形
+        unsafe { b.add_method(sel!(webViewWebContentProcessDidTerminate:), crashed as extern "C" fn(_, _, _)) };
         b.register()
     });
     // SAFETY: NSObject から作ったクラス。WebView がアプリの間ずっと持つので、送り口は解放しない
