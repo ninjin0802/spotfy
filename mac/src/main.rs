@@ -1,5 +1,6 @@
 // spotfy の Mac 版。見えない WKWebView で Spotify Web Player を動かし、画面は gpui で描く
 mod bridge;
+mod http;
 mod icons;
 mod log;
 mod page;
@@ -198,7 +199,7 @@ fn data_dir() -> PathBuf {
 fn main() {
     // 時差を読むため、スレッドが増える前に開く
     let log = Arc::new(Log::open(&PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/Logs/spotfy")));
-    let app = gpui_platform::application().with_assets(icons::Assets);
+    let app = gpui_platform::application().with_assets(icons::Assets).with_http_client(Arc::new(http::ImageClient));
     // 隠したあと Dock のアイコンを押したら戻す
     app.on_reopen(|cx| cx.activate(true));
     app.run(move |cx: &mut App| {
