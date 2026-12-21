@@ -1,3 +1,4 @@
+pub mod drawer;
 pub mod home;
 pub mod input;
 pub mod library;

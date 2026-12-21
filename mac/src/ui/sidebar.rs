@@ -34,7 +34,13 @@ pub fn sidebar(root: &Root, cx: &mut Context<Root>) -> impl IntoElement {
                 .child(div().text_size(px(14.)).text_color(rgb(c.fg)).truncate().child(card.title.clone()))
                 .child(div().text_size(px(12.)).text_color(rgb(c.sub)).truncate().child(card.subtitle.clone())))
     });
+    let name = root.user.as_ref().map_or(String::new(), |u| u.name.clone());
+    let me = div().id("sidebar-me").flex().items_center().gap_3().px_4().h(px(48.)).cursor_pointer()
+        .on_click(cx.listener(|this, _, _, cx| { this.drawer_open = true; cx.notify(); }))
+        .child(crate::ui::drawer::avatar(root.user.as_ref(), 32.))
+        .child(div().text_size(px(14.)).font_weight(gpui::FontWeight::BOLD).truncate().child(name));
     div().w(px(240.)).flex_none().h_full().flex().flex_col().bg(rgb(c.bg)).border_r_1().border_color(rgb(c.surface)).pt_2()
+        .child(me)
         .children(tabs)
         .child(div().mx_4().my_2().h(px(1.)).bg(rgb(c.surface)))
         .child(div().id("sidebar-library").flex_1().min_h_0().overflow_y_scroll().px_1().children(items))

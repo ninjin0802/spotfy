@@ -82,6 +82,8 @@ pub(crate) struct Root {
     pub(crate) failed: std::collections::HashSet<String>,
     /// 設定の音質の画面で出す、いま再生中のビットレート（読むまで None）
     pub(crate) bitrate: Option<i64>,
+    pub(crate) user: Option<model::User>,
+    pub(crate) drawer_open: bool,
     /// クロスフェードをオンに戻したときの秒
     pub(crate) xf_last: u8,
     /// 窓を閉じても再生を続けるか（設定で変えたらすぐ効く）
@@ -152,7 +154,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -209,6 +211,10 @@ impl Root {
 impl Root {
     /// 準備ができたら、ホーム・ライブラリ・検索のタイルを読み直す
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.run(api::user(&self.bridge), "user", cx, |this, u, _| {
+            if let Some(u) = &u { let _ = this.store.cache_set("user", &u.to_json()); }
+            this.user = u;
+        });
         self.run(api::home(&self.bridge, ""), "home:", cx, |this, h, _| {
             let _ = this.store.cache_set("home", &h.to_json().to_string());
             this.home = Some(h);
@@ -371,6 +377,7 @@ impl Root {
     /// 戻る（⌘[・Esc・マウスの戻る）。シート → 全画面プレーヤー → …。ライブラリ内の検索を開いていれば、ページより後に閉じる
     pub(crate) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.sheet.take().is_some() { cx.notify(); return; }
+        if std::mem::take(&mut self.drawer_open) { cx.notify(); return; }
         let lib_query = !self.nav.player_open && self.nav.tab == Tab::Library && self.nav.top().is_none() && self.lib.query.take().is_some();
         let page = !self.nav.player_open && self.nav.top().is_some();
         if lib_query || self.nav.back() {
@@ -435,8 +442,7 @@ impl Root {
         cx.notify();
     }
 
-    /// shortcut: 名前は段階 3 の Task 3（アバター）で読む。それまでは空
-    pub(crate) fn user_name(&self) -> String { String::new() }
+    pub(crate) fn user_name(&self) -> String { self.user.as_ref().map_or(String::new(), |u| u.name.clone()) }
 
     /// WebKit のデータ（Cookie など）を消して、ログインの画面を出す
     pub(crate) fn logout(&mut self, cx: &mut Context<Self>) {
@@ -479,6 +485,7 @@ impl Render for Root {
                 .child(div().flex_1().min_w_0().h_full().child(ui::content(self, cx))))
             .child(ui::mini_player::mini_player(self, cx))
             .when(self.nav.player_open, |d| d.child(div().absolute().inset_0().child(ui::player::player(self, cx))))
+            .when(self.drawer_open, |d| d.child(ui::drawer::drawer(self, cx)))
             .when_some(self.sheet.clone(), |d, sh| d.child(ui::sheet_body(self, &sh, cx)))
             .when_some(self.toast.as_ref().map(|t| t.text.clone()), |d, t| d.child(ui::sheet::toast(&t)))
             .child(web)

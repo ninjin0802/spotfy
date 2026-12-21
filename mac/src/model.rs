@@ -30,6 +30,19 @@ pub struct Page {
     pub saved: bool, pub tracks: Vec<Track>, pub shelves: Vec<Shelf>, pub date: String,
 }
 
+/// ログイン中のユーザー
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct User { pub name: String, pub image: String }
+
+impl User {
+    /// 橋の user の結果（null なら None）
+    pub fn parse(v: &Value) -> Option<User> { v.is_object().then(|| User { name: s(v, "name"), image: s(v, "image") }) }
+    pub fn to_json(&self) -> String { serde_json::json!({"name": self.name, "image": self.image}).to_string() }
+}
+
+/// 画像が無いときにアバターに出す 1 文字
+pub fn avatar_initial(name: &str) -> String { name.chars().next().map(String::from).unwrap_or_default() }
+
 impl Card {
     pub fn parse(v: &Value) -> Option<Card> {
         v.is_object().then(|| Card { uri: s(v, "uri"), title: s(v, "title"), subtitle: s(v, "subtitle"), image: s(v, "image"), round: b(v, "round"), kind: s(v, "kind"), pinned: b(v, "pinned"), color: s(v, "color") })
@@ -142,6 +155,19 @@ pub fn page_method(uri: &str) -> (&'static str, Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn user_parses() {
+        assert_eq!(User::parse(&serde_json::json!({"name":"a","image":""})), Some(User { name: "a".into(), image: "".into() }));
+        assert_eq!(User::parse(&Value::Null), None);
+    }
+
+    #[test]
+    fn avatar_initial_takes_one_char() {
+        assert_eq!(avatar_initial(""), "");
+        assert_eq!(avatar_initial("にんじん"), "に");
+        assert_eq!(avatar_initial("ninjin"), "n");
+    }
     use serde_json::json;
 
     #[test]
