@@ -120,6 +120,14 @@ const tests = {
     assert.equal(p.shimNative.getSetting('crossfade', '0'), '5');
     assert.equal(p.posted.length, before, 'アプリへは送り返さない');
   },
+  async settings_reapplied_after_reload() {
+    const p = page();
+    const before = p.posted.length;
+    p.shimNative.applySettings({ adblock: 'false', crossfade: '9' });
+    assert.equal(p.shimNative.getSetting('adblock', 'true'), 'false');
+    assert.equal(p.shimNative.getSetting('crossfade', '0'), '9');
+    assert.equal(p.posted.length, before, 'アプリへは送り返さない');
+  },
   async webkit_session_actions() {
     const p = page();
     const h = p.nativeSession.handlers;

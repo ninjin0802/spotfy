@@ -44,6 +44,8 @@
     setSetting: function (name, value) { settings[name] = value; send({ type: 'setting', name: name, value: value }); },
     // アプリの設定画面で変えた値を、送り返さずに受け取る
     applySetting: function (name, value) { settings[name] = value; },
+    // 読み直したページは起動したときの値で始まるので、準備ができたら今の値を全部入れ直す
+    applySettings: function (all) { for (var k in all) settings[k] = all[k]; },
     getSetting: function (name, fallback) {
       if (name === 'deviceName') return window.__macDeviceName || fallback;
       return name in settings ? settings[name] : fallback;

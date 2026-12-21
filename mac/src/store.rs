@@ -32,6 +32,12 @@ impl Store {
         self.cache.get(key).cloned()
     }
 
+    /// ログアウトしたとき：前のアカウントの覚えを全部消す（設定は残す）
+    pub fn clear_cache(&mut self) -> io::Result<()> {
+        self.cache.clear();
+        save(&self.dir, "cache.json", &self.cache)
+    }
+
     pub fn cache_set(&mut self, key: &str, json: &str) -> io::Result<()> {
         self.cache.insert(key.to_string(), json.to_string());
         save(&self.dir, "cache.json", &self.cache)
@@ -96,5 +102,18 @@ mod tests {
         s.set("crossfade", "6").unwrap();
         let v: serde_json::Value = serde_json::from_str(&s.settings_json()).unwrap();
         assert_eq!(v["crossfade"], "6");
+    }
+
+    #[test]
+    fn clear_cache_keeps_settings() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut s = Store::open(dir.path());
+        s.set("accent", "blue").unwrap();
+        s.cache_set("user", "{}").unwrap();
+        s.clear_cache().unwrap();
+        assert_eq!(s.cache_get("user"), None);
+        let s = Store::open(dir.path());
+        assert_eq!(s.cache_get("user"), None);
+        assert_eq!(s.get("accent", "green"), "blue");
     }
 }

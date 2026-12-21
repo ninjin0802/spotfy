@@ -29,6 +29,13 @@ impl Log {
         Log { path: dir.join("debug-full.log"), limit, offset, lock: Mutex::new(()) }
     }
 
+    /// ログアウトしたとき：前のアカウントの記録を消す（Android の debug.clear と同じ）
+    pub fn clear(&self) {
+        let _g = self.lock.lock().unwrap();
+        let _ = std::fs::remove_file(self.path.with_extension("log.1"));
+        let _ = std::fs::write(&self.path, "");
+    }
+
     pub fn write(&self, event: &str, detail: &str) {
         let event: String = event.chars().filter(|c| c.is_ascii_alphanumeric() || "._-".contains(*c)).take(64).collect();
         let event = if event.is_empty() { "unknown".into() } else { event };
@@ -89,5 +96,15 @@ mod tests {
         for _ in 0..20 { log.write("e", &"x".repeat(30)); }
         assert!(dir.path().join("debug-full.log.1").exists());
         assert!(std::fs::metadata(dir.path().join("debug-full.log")).unwrap().len() <= 200 + 80);
+    }
+
+    #[test]
+    fn clear_empties_the_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = Log::with_limit(dir.path(), 200);
+        for _ in 0..20 { log.write("e", &"x".repeat(30)); }
+        log.clear();
+        assert!(!dir.path().join("debug-full.log.1").exists());
+        assert_eq!(std::fs::read_to_string(dir.path().join("debug-full.log")).unwrap_or_default(), "");
     }
 }

@@ -22,6 +22,9 @@ pub fn art_color(px: &[[u8; 3]]) -> u32 {
 }
 
 /// 画像を読んで 64×64 に縮め、色を出す（裏のスレッドで呼ぶ）
+/// 読めなかった画像は灰色として覚える（覚えないと、描き直すたびに取りに行き直す）
+pub fn or_gray(r: anyhow::Result<u32>) -> u32 { r.unwrap_or(0x3A3A3A) }
+
 pub fn of_url(url: &str) -> anyhow::Result<u32> {
     let bytes = crate::http::fetch_image(url)?;
     let img = image::load_from_memory(&bytes)?.thumbnail_exact(64, 64).to_rgb8();
@@ -72,5 +75,11 @@ mod tests {
         let (r, g, b) = parts(art_color(&vec![[200, 200, 200]; 10]));
         assert!(r == g && g == b && r as f32 / 255. <= 0.43, "{r} {g} {b}");
         assert_eq!(art_color(&[]), 0x3A3A3A);
+    }
+
+    #[test]
+    fn art_failure_is_remembered_gray() {
+        assert_eq!(or_gray(Err(anyhow::anyhow!("404"))), 0x3A3A3A);
+        assert_eq!(or_gray(Ok(0x804020)), 0x804020);
     }
 }

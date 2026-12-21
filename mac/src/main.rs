@@ -225,7 +225,12 @@ impl Root {
             return;
         }
         match self.bridge.on_message(msg) {
-            Some(PageEvent::Ready) => { self.ready = true; note(&self.log, "bridge.ready", ""); self.apply_playback(cx); self.refresh(cx); cx.notify(); }
+            Some(PageEvent::Ready) => {
+                self.ready = true; note(&self.log, "bridge.ready", "");
+                // 設定の画面で変えた値を、読み直したページにも入れ直す
+                self.web.eval(&format!("window.__native && __native.applySettings && __native.applySettings({})", self.store.settings_json()));
+                self.apply_playback(cx); self.refresh(cx); cx.notify();
+            }
             Some(PageEvent::State(s)) => {
                 // 次の起動ですぐ出せるよう、曲が変わったときだけ覚える（一時停止として）
                 if s.has && self.state.as_ref().is_none_or(|o| o.uri != s.uri) { let _ = self.store.cache_set("player", &s.cache_json()); }
@@ -819,11 +824,10 @@ impl Root {
             let r = rx.await;
             let _ = this.update(cx, |this, cx| {
                 this.art_pending.remove(&u);
-                match r {
-                    Ok(Ok(c)) => { this.art.insert(u, c); cx.notify(); }
-                    Ok(Err(e)) => note(&this.log, "art.error", &e.to_string()),
-                    Err(_) => {}
-                }
+                let Ok(r) = r else { return };
+                if let Err(e) = &r { note(&this.log, "art.error", &e.to_string()); }
+                this.art.insert(u, art_color::or_gray(r));
+                cx.notify();
             });
         }).detach();
     }
@@ -880,10 +884,17 @@ impl Root {
 
     /// WebKit のデータ（Cookie など）を消して、ログインの画面を出す
     pub(crate) fn logout(&mut self, cx: &mut Context<Self>) {
-        note(&self.log, "account.logout", "");
+        // Android と同じく、前のアカウントの覚えと記録も消す（設定は残す）
         self.web.logout();
+        if let Err(e) = self.store.clear_cache() { note(&self.log, "cache.clear", &e.to_string()); }
+        self.log.clear();
+        note(&self.log, "account.logout", "");
         self.logged_in = Some(false);
         self.nav = Nav::default();
+        (self.state, self.home, self.user, self.recents, self.queue, self.about, self.next_up, self.lyrics) = (None, None, None, None, None, None, None, None);
+        (self.library, self.browse) = (vec![], vec![]);
+        self.feeds.clear(); self.profiles.clear(); self.follows.clear(); self.follow_on.clear(); self.news.clear(); self.feed_pages.clear();
+        self.pages = PageCache::default();
         cx.notify();
     }
 
