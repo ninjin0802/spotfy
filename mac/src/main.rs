@@ -1,6 +1,7 @@
 // spotfy の Mac 版。見えない WKWebView で Spotify Web Player を動かし、画面は gpui で描く
 mod api;
 mod bridge;
+mod debounce;
 mod http;
 mod i18n;
 mod icons;
@@ -17,11 +18,12 @@ mod web;
 
 use bridge::{Bridge, BridgeError, PageEvent, PlayerState};
 use model::{Card, HomeFeed, PageCache, Route};
+use i18n::tr;
 use nav::{Nav, Tab};
 use log::Log;
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
-    App, AsyncApp, Bounds, Context, FocusHandle, KeyBinding, Menu, MenuItem, OsAction, Task, TaskExt as _, TitlebarOptions,
+    App, AsyncApp, Bounds, Context, Entity, FocusHandle, Focusable as _, KeyBinding, Menu, MenuItem, OsAction, Task, TaskExt as _, TitlebarOptions,
     WeakEntity, Window, WindowBounds, WindowOptions, actions, div, prelude::*, px, rgb, size,
 };
 use std::path::PathBuf;
@@ -64,6 +66,10 @@ pub(crate) struct Root {
     pub(crate) library: Vec<Card>,
     pub(crate) browse: Vec<Card>,
     pub(crate) lib: library_view::LibraryUi,
+    /// 検索の入力中の画面
+    pub(crate) search: SearchUi,
+    pub(crate) search_input: Entity<ui::input::TextInput>,
+    pub(crate) lib_input: Entity<ui::input::TextInput>,
     pub(crate) pages: PageCache,
     pub(crate) page_scroll: gpui::ScrollHandle,
     pub(crate) seek: seek::Seek,
@@ -72,6 +78,10 @@ pub(crate) struct Root {
     pub(crate) failed: std::collections::HashSet<String>,
     _tasks: Vec<Task<()>>,
 }
+
+/// 検索の入力中の画面の中身
+#[derive(Default)]
+pub(crate) struct SearchUi { pub query: String, pub results: Vec<Card>, pub recent: Vec<Card>, pub filter: &'static str, pub busy: bool, deb: debounce::Debounce }
 
 impl Root {
     fn new(store: Store, log: Arc<Log>, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -123,12 +133,16 @@ impl Root {
         let state = store.cache_get("player").and_then(|j| serde_json::from_str(&j).ok()).map(|v| bridge::lenient_state(&v)).filter(|s| s.has);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        let search_input = cx.new(|cx| ui::input::TextInput::new(tr("何を聴きたいですか？", "What do you want to listen to?"), cx));
+        cx.subscribe(&search_input, |this, input, _: &ui::input::Changed, cx| { let q = input.read(cx).text().trim().to_string(); this.on_query(q, cx); }).detach();
+        let lib_input = cx.new(|cx| ui::input::TextInput::new(tr("マイライブラリを検索", "Search Your Library"), cx));
+        cx.subscribe(&lib_input, |this, input, _: &ui::input::Changed, cx| { this.lib.query = Some(input.read(cx).text().to_string()); cx.notify(); }).detach();
         Root { log, colors, focus, web, bridge, logged_in: None, ready: false, host: String::new(), state, nav: Nav::default(),
             home: cached(&store, "home").map(|v| HomeFeed::parse(&v)),
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), failed: Default::default(), store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), search: Default::default(), search_input, lib_input, failed: Default::default(), store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -300,6 +314,47 @@ impl Root {
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(format!("https://open.spotify.com/track/{id}")));
     }
 
+    /// 検索欄を開く：最近の検索を読み、入力欄にフォーカス
+    pub(crate) fn start_typing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.nav.typing = true;
+        self.search_input.update(cx, |i, cx| i.clear(window, cx));
+        window.focus(&self.search_input.read(cx).focus_handle(cx), cx);
+        self.run(api::recent(&self.bridge), "recent", cx, |this, r, _| this.search.recent = r);
+        cx.notify();
+    }
+
+    /// 打つたびに呼ばれる。220 ms 打たなければ検索し、古い返事は捨てる
+    fn on_query(&mut self, q: String, cx: &mut Context<Self>) {
+        let seq = self.search.deb.bump();
+        self.search.query = q.clone();
+        if q.is_empty() { self.search.results.clear(); self.search.busy = false; cx.notify(); return; }
+        self.search.busy = true;
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(debounce::WAIT).await;
+            let Ok(Some(fut)) = this.update(cx, |this, _| this.search.deb.is_current(seq).then(|| api::search(&this.bridge, &q))) else { return };
+            let r = fut.await;
+            let _ = this.update(cx, |this, cx| {
+                if !this.search.deb.is_current(seq) { return; }
+                this.search.busy = false;
+                match r { Ok(v) => this.search.results = v, Err(e) => note(&this.log, "bridge.error", &format!("search {e:?}")) }
+                cx.notify();
+            });
+        }).detach();
+        cx.notify();
+    }
+
+    /// 検索結果を選んだ：最近の検索に足してから開く
+    pub(crate) fn pick(&mut self, uri: &str, cx: &mut Context<Self>) {
+        self.run(api::save_recent(&self.bridge, uri), "saveRecent", cx, |_, _, _| {});
+        self.open(uri, cx);
+    }
+
+    pub(crate) fn remove_recent(&mut self, uri: &str, cx: &mut Context<Self>) {
+        self.search.recent.retain(|c| c.uri != uri);
+        self.run(api::remove_recent(&self.bridge, uri), "removeRecent", cx, |_, _, _| {});
+        cx.notify();
+    }
+
     pub(crate) fn todo(&self, what: &str) { note(&self.log, "ui.todo", what); }
 }
 
@@ -319,8 +374,12 @@ impl Render for Root {
         div().size_full().relative().flex().flex_col().bg(rgb(c.bg)).text_color(rgb(c.fg))
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &TogglePlay, _, cx| this.toggle_play(cx)))
-            .on_action(cx.listener(|this, _: &Back, _, cx| { if this.nav.back() { cx.notify(); } }))
-            .on_action(cx.listener(|this, _: &Find, _, cx| { this.nav.select(Tab::Search); this.nav.typing = true; cx.notify(); }))
+            .on_action(cx.listener(|this, _: &Back, window, cx| {
+                // ライブラリ内の検索を開いていれば、まずそれを閉じる
+                let lib_query = !this.nav.player_open && this.nav.tab == Tab::Library && this.nav.top().is_none() && this.lib.query.take().is_some();
+                if lib_query || this.nav.back() { window.focus(&this.focus, cx); cx.notify(); }
+            }))
+            .on_action(cx.listener(|this, _: &Find, window, cx| { this.nav.select(Tab::Search); this.start_typing(window, cx); }))
             .on_mouse_down(gpui::MouseButton::Navigate(gpui::NavigationDirection::Back), cx.listener(|this, _, _, cx| { if this.nav.back() { cx.notify(); } }))
             .child(div().flex_1().min_h_0().flex()
                 .child(ui::sidebar::sidebar(self, cx))
@@ -378,7 +437,7 @@ fn main() {
         cx.bind_keys([
             KeyBinding::new("cmd-q", Quit, None),
             KeyBinding::new("cmd-h", HideApp, None),
-            KeyBinding::new("space", TogglePlay, None),
+            KeyBinding::new("space", TogglePlay, Some("!TextInput")),
             KeyBinding::new("cmd-[", Back, None),
             KeyBinding::new("escape", Back, None),
             KeyBinding::new("cmd-f", Find, None),

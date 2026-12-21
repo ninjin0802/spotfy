@@ -6,7 +6,7 @@ use crate::library_view::{Sort, view, with_liked};
 use crate::model::Card;
 use crate::theme::Colors;
 use crate::ui::parts::{chip, cover};
-use gpui::{AnyElement, Context, FontWeight, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, Focusable as _, FontWeight, SharedString, div, linear_color_stop, linear_gradient, prelude::*, px, rgb};
 
 const FILTERS: [(&str, &str, &str); 4] = [("playlist", "プレイリスト", "Playlists"), ("show", "ポッドキャスト", "Podcasts"), ("album", "アルバム", "Albums"), ("artist", "アーティスト", "Artists")];
 
@@ -31,19 +31,23 @@ pub fn library(root: &Root, cx: &mut Context<Root>) -> AnyElement {
     let ui = &root.lib;
     let items = view(&with_liked(&root.library), ui.filter, ui.sort, ui.query.as_deref().unwrap_or(""));
 
-    let bar = if let Some(q) = &ui.query {
+    let bar = if ui.query.is_some() {
         div().flex().items_center().gap_2().px_4().pt_3().pb_2()
             .child(div().flex_1().h(px(40.)).rounded(px(6.)).bg(rgb(c.card2)).px(px(10.)).flex().items_center().gap_2()
                 .child(icon("search").size(px(18.)).text_color(rgb(c.fg)))
-                .child(div().text_size(px(14.)).text_color(rgb(if q.is_empty() { c.sub } else { c.fg }))
-                    .child(if q.is_empty() { tr("マイライブラリを検索", "Search Your Library").to_string() } else { q.clone() })))
+                .child(div().flex_1().min_w_0().text_size(px(14.)).text_color(rgb(c.fg)).child(root.lib_input.clone())))
             .child(div().id("lib-cancel").p_3().cursor_pointer().text_size(px(14.)).font_weight(FontWeight::BOLD).child(tr("キャンセル", "Cancel"))
-                .on_click(cx.listener(|this, _, _, cx| { this.lib.query = None; cx.notify(); })))
+                .on_click(cx.listener(|this, _, window, cx| { this.lib.query = None; window.focus(&this.focus, cx); cx.notify(); })))
     } else {
         div().flex().items_center().pl_4().pr_2().pt_3().pb_2()
             .child(div().flex_1().text_size(px(24.)).font_weight(FontWeight::BOLD).child(tr("マイライブラリ", "Your Library")))
             .child(div().id("lib-search").p_2().cursor_pointer().child(icon("search").size(px(24.)).text_color(rgb(c.fg)))
-                .on_click(cx.listener(|this, _, _, cx| { this.lib.query = Some(String::new()); cx.notify(); })))
+                .on_click(cx.listener(|this, _, window, cx| {
+                    this.lib_input.update(cx, |i, cx| i.clear(window, cx));
+                    this.lib.query = Some(String::new());
+                    window.focus(&this.lib_input.read(cx).focus_handle(cx), cx);
+                    cx.notify();
+                })))
             .child(div().id("lib-add").p_2().cursor_pointer().child(icon("add").size(px(26.)).text_color(rgb(c.fg)))
                 .on_click(cx.listener(|this, _, _, _| this.todo("create"))))
     };
