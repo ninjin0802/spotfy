@@ -3,16 +3,19 @@ mod bridge;
 mod log;
 mod page;
 mod store;
+mod theme;
+mod ui;
 mod web;
 
 use bridge::{Bridge, PageEvent, PlayerState};
 use log::Log;
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
-    App, AsyncApp, Bounds, Context, Task, TaskExt as _, TitlebarOptions, WeakEntity, Window, WindowBounds,
-    WindowOptions, div, prelude::*, px, rgb, size,
+    App, AsyncApp, Bounds, Context, FocusHandle, KeyBinding, Menu, MenuItem, Task, TaskExt as _, TitlebarOptions,
+    WeakEntity, Window, WindowBounds, WindowOptions, actions, div, prelude::*, px, rgb, size,
 };
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use store::Store;
@@ -28,8 +31,12 @@ const PROBE: &str = r#"if (location.host === 'open.spotify.com' && window.top ==
   }, 5000);
 }"#;
 
+actions!(spotfy, [Quit, HideApp, TogglePlay]);
+
 struct Root {
     log: Arc<Log>,
+    colors: theme::Colors,
+    focus: FocusHandle,
     web: Web,
     bridge: Arc<Bridge>,
     /// まだ確かめていなければ None
@@ -72,7 +79,18 @@ impl Root {
             let logged_in = cookie.await.unwrap_or(false);
             if this.update(cx, |this, cx| this.set_logged_in(logged_in, cx)).is_err() { break; }
         });
-        Root { log, web, bridge, logged_in: None, ready: false, host: String::new(), state: None, _tasks: vec![ipc, evals, tick] }
+        let colors = theme::classic(&store.get("accent", "green"), store.get("amoled", "false") == "true");
+        // 窓を閉じても終わらず、アプリを隠すだけ（Dock のアイコンで戻る）。background がオフなら一時停止する
+        let background = store.get("background", "true") != "false";
+        let (b, l) = (bridge.clone(), log.clone());
+        window.on_window_should_close(cx, move |_, cx| {
+            if !background { call(&b, &l, "pause", cx); }
+            cx.hide();
+            false
+        });
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        Root { log, colors, focus, web, bridge, logged_in: None, ready: false, host: String::new(), state: None, _tasks: vec![ipc, evals, tick] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -113,22 +131,37 @@ impl Root {
 }
 
 impl Render for Root {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // ログインしていないあいだは WebView を窓いっぱいに出し、ログインできたら 1×1 にして隠す
         let web = if self.logged_in == Some(true) {
             div().absolute().top_0().left_0().size(px(1.)).child(self.web.view.clone())
         } else {
             div().absolute().top_0().left_0().size_full().child(self.web.view.clone())
         };
-        let title = match &self.state {
-            Some(s) if s.has => format!("{} — {}", s.title, s.artist),
-            _ if self.ready => "準備できた".into(),
-            _ => "読み込み中…".into(),
-        };
-        div().size_full().relative().bg(rgb(0x121212)).text_color(rgb(0xffffff))
-            .child(div().p_4().child(title))
+        let (b, l) = (self.bridge.clone(), self.log.clone());
+        let on: Rc<dyn Fn(&'static str, &mut App)> = Rc::new(move |m, cx| call(&b, &l, m, cx));
+        let c = self.colors;
+        // 左の一覧と真ん中の中身は段階 2 で作る
+        div().size_full().relative().flex().flex_col().bg(rgb(c.bg)).text_color(rgb(c.fg))
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|this, _: &TogglePlay, _, cx| call(&this.bridge, &this.log, "toggle", cx)))
+            .child(div().flex_1())
+            .child(ui::mini_player::mini_player(self.state.as_ref(), self.ready, c, on))
             .child(web)
     }
+}
+
+/// bridge.js のメソッドを呼ぶ。失敗はログに残す
+fn call(bridge: &Arc<Bridge>, log: &Arc<Log>, method: &'static str, cx: &mut App) {
+    let f = bridge.call(method, serde_json::json!({}));
+    let log = log.clone();
+    cx.spawn(async move |_| {
+        match f.await {
+            Err(bridge::BridgeError::Timeout) => note(&log, "bridge.timeout", method),
+            Err(e) => note(&log, "bridge.error", &format!("{method} {e:?}")),
+            Ok(_) => {}
+        }
+    }).detach();
 }
 
 /// ログに書き、開発中に見えるよう標準エラーにも出す
@@ -150,8 +183,23 @@ fn data_dir() -> PathBuf {
 fn main() {
     // 時差を読むため、スレッドが増える前に開く
     let log = Arc::new(Log::open(&PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/Logs/spotfy")));
-    gpui_platform::application().run(move |cx: &mut App| {
+    let app = gpui_platform::application();
+    // 隠したあと Dock のアイコンを押したら戻す
+    app.on_reopen(|cx| cx.activate(true));
+    app.run(move |cx: &mut App| {
         let store = Store::open(&data_dir());
+        cx.on_action(|_: &Quit, cx| cx.quit());
+        cx.on_action(|_: &HideApp, cx| cx.hide());
+        cx.bind_keys([
+            KeyBinding::new("cmd-q", Quit, None),
+            KeyBinding::new("cmd-h", HideApp, None),
+            KeyBinding::new("space", TogglePlay, None),
+        ]);
+        cx.set_menus([Menu::new("spotfy").items([
+            MenuItem::action("spotfy を隠す", HideApp),
+            MenuItem::separator(),
+            MenuItem::action("spotfy を終了", Quit),
+        ])]);
         let bounds = Bounds::centered(None, size(px(900.), px(640.)), cx);
         cx.open_window(
             WindowOptions {

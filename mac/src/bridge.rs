@@ -76,6 +76,15 @@ impl PlayerState {
     }
 }
 
+/// 欄ごとに読み、null や型の合わない欄は捨てて初めの値にする（1 つの欄のせいで知らせ全体を捨てない）
+fn lenient_state(v: &Value) -> PlayerState {
+    let ok: serde_json::Map<String, Value> = v.as_object().into_iter().flatten()
+        .filter(|(k, v)| serde_json::from_value::<PlayerState>(serde_json::json!({ k.as_str(): v })).is_ok())
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    serde_json::from_value(Value::Object(ok)).unwrap_or_default()
+}
+
 /// ページで動かす呼び出し。名前と引数は JSON にし、< も逃がしてページのコードとして読まれないようにする
 pub fn call_script(id: u64, method: &str, args: &Value) -> String {
     let q = |v: &Value| v.to_string().replace('<', "\\u003c");
@@ -141,7 +150,7 @@ impl Bridge {
                 return None;
             }
             "bstate" => {
-                let mut s: PlayerState = serde_json::from_value(m["value"].clone()).ok()?;
+                let mut s = lenient_state(&m["value"]);
                 s.received_at = Instant::now();
                 PageEvent::State(s)
             }
@@ -268,6 +277,16 @@ mod tests {
         assert_eq!(s.context_uri, "c");
         assert!(!s.playing);
         assert_eq!(s.dur, 0.0);
+    }
+
+    #[test]
+    fn state_tolerates_nulls_and_wrong_types() {
+        let (b, _) = bridge();
+        let Some(PageEvent::State(s)) = b.on_message(r#"{"type":"bstate","value":{"title":"t","image":null,"playing":true,"repeat":"x","pos":null}}"#) else { panic!() };
+        assert_eq!(s.title, "t");
+        assert!(s.playing);
+        assert_eq!(s.image, "");
+        assert_eq!(s.repeat, 0);
     }
 
     #[test]
