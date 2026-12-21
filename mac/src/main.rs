@@ -46,7 +46,7 @@ pub(crate) struct Root {
     pub(crate) colors: theme::Colors,
     focus: FocusHandle,
     web: Web,
-    bridge: Arc<Bridge>,
+    pub(crate) bridge: Arc<Bridge>,
     /// まだ確かめていなければ None
     logged_in: Option<bool>,
     ready: bool,
@@ -62,6 +62,7 @@ pub(crate) struct Root {
     pub(crate) library: Vec<Card>,
     pub(crate) browse: Vec<Card>,
     pub(crate) pages: PageCache,
+    pub(crate) page_scroll: gpui::ScrollHandle,
     /// 読み込みに失敗したもの（"home"・ページの URI など）
     pub(crate) failed: std::collections::HashSet<String>,
     _tasks: Vec<Task<()>>,
@@ -117,7 +118,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), failed: Default::default(), store, _tasks: vec![ipc, evals, tick] }
+            pages: PageCache::default(), page_scroll: Default::default(), failed: Default::default(), store, _tasks: vec![ipc, evals, tick] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -208,7 +209,7 @@ impl Root {
     pub(crate) fn open(&mut self, uri: &str, cx: &mut Context<Self>) {
         match model::route(uri) {
             Route::Profile(_) => note(&self.log, "ui.todo", "profile"),
-            Route::Page(u) => { self.nav.open(&u); self.load_page(&u, cx); }
+            Route::Page(u) => { self.nav.open(&u); self.page_scroll.set_offset(gpui::Point::default()); self.load_page(&u, cx); }
             Route::Play(u) => self.run(api::play(&self.bridge, &u, None), "play", cx, |_, _, _| {}),
         }
         cx.notify();

@@ -104,6 +104,9 @@ impl PageCache {
         self.pages.push(p.clone());
         Some(p)
     }
+    /// 順番を変えずに見る（描くたびに呼ぶので）
+    pub fn peek(&self, uri: &str) -> Option<&Page> { self.pages.iter().find(|p| p.uri == uri) }
+    pub fn update(&mut self, uri: &str, f: impl FnOnce(&mut Page)) { if let Some(p) = self.pages.iter_mut().find(|p| p.uri == uri) { f(p); } }
     pub fn put(&mut self, p: Page) {
         self.pages.retain(|x| x.uri != p.uri);
         self.pages.push(p);

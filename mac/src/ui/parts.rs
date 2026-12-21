@@ -16,7 +16,7 @@ pub fn cover(url: &str, size: f32, round: bool, c: Colors) -> AnyElement {
     let base = div().size(px(size)).flex_none().overflow_hidden().bg(rgb(c.card2));
     let base = if round { base.rounded_full() } else { base.rounded(px(4.)) };
     if url.is_empty() { return base.into_any_element(); }
-    base.child(img(SharedString::from(url.to_string())).size_full()).into_any_element()
+    base.child(img(SharedString::from(url.to_string())).size_full().object_fit(gpui::ObjectFit::Cover)).into_any_element()
 }
 
 /// 中央に Sub 15 の文字
@@ -75,9 +75,25 @@ pub fn track_row(key: &str, t: &Track, index: Option<usize>, current: bool, c: C
         .into_any_element()
 }
 
+/// "#RRGGBB"・"RRGGBB" の色。読めなければ None
+pub fn hex(s: &str) -> Option<u32> {
+    let h = s.trim_start_matches('#');
+    if h.len() != 6 { return None; }
+    u32::from_str_radix(h, 16).ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hex_colors() {
+        assert_eq!(hex("#1E3264"), Some(0x1E3264));
+        assert_eq!(hex("e8115b"), Some(0xE8115B));
+        assert_eq!(hex("#fff"), None);
+        assert_eq!(hex(""), None);
+        assert_eq!(hex("#zzzzzz"), None);
+    }
 
     #[test]
     fn fmt_time_cases() {
