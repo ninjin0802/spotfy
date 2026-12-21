@@ -79,6 +79,23 @@ pub fn listeners_label(n: u64) -> String {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Device { pub id: String, pub name: String, pub kind: String }
 
+/// 「⋮」の曲メニューで裏で調べる、曲のアルバム・アーティスト・お気に入りかどうか
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TrackInfo { pub album: String, pub album_name: String, pub artist: String, pub artist_name: String, pub liked: bool }
+
+impl TrackInfo {
+    pub fn parse(v: &Value) -> TrackInfo {
+        TrackInfo { album: s(v, "album"), album_name: s(v, "albumName"), artist: s(v, "artist"), artist_name: s(v, "artistName"), liked: b(v, "liked") }
+    }
+}
+
+/// spotify:<種類>:<id> を open.spotify.com の URL に。共有できない形（ユーザーなど）は None
+pub fn share_url(uri: &str) -> Option<String> {
+    let mut p = uri.split(':');
+    let (Some("spotify"), Some(kind), Some(id), None) = (p.next(), p.next(), p.next(), p.next()) else { return None };
+    (matches!(kind, "track" | "album" | "artist" | "playlist" | "show" | "episode") && !id.is_empty()).then(|| format!("https://open.spotify.com/{kind}/{id}"))
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Devices { pub self_id: String, pub active: String, pub list: Vec<Device> }
 
@@ -380,5 +397,23 @@ mod tests {
         assert!(p.saved);
         assert_eq!(p.kind, "playlist");
         assert_eq!(p.tracks.len(), 2);
+    }
+
+    #[test]
+    fn share_url_cases() {
+        assert_eq!(share_url("spotify:track:abc").as_deref(), Some("https://open.spotify.com/track/abc"));
+        assert_eq!(share_url("spotify:album:A1").as_deref(), Some("https://open.spotify.com/album/A1"));
+        assert_eq!(share_url("spotify:artist:x9").as_deref(), Some("https://open.spotify.com/artist/x9"));
+        assert_eq!(share_url("spotify:playlist:p").as_deref(), Some("https://open.spotify.com/playlist/p"));
+        assert_eq!(share_url("spotify:user:x"), None);
+        assert_eq!(share_url(""), None);
+    }
+
+    #[test]
+    fn track_info_tolerates_missing() {
+        assert_eq!(TrackInfo::parse(&json!({})), TrackInfo::default());
+        let t = TrackInfo::parse(&json!({"album": "spotify:album:1", "albumName": "A", "artist": "", "liked": true}));
+        assert_eq!((t.album.as_str(), t.album_name.as_str(), t.artist.as_str(), t.liked), ("spotify:album:1", "A", "", true));
+        assert_eq!(TrackInfo::parse(&json!(null)), TrackInfo::default());
     }
 }

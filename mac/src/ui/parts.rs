@@ -65,7 +65,8 @@ pub fn shelf_row(key: &str, shelf: &Shelf, c: Colors, cx: &mut Context<Root>) ->
 }
 
 /// 曲の行（画像 48・16/13）。current ならタイトルを Accent に
-pub fn track_row(key: &str, t: &Track, index: Option<usize>, current: bool, c: Colors, on_click: impl Fn(&mut Root, &mut Context<Root>) + 'static, cx: &mut Context<Root>) -> AnyElement {
+/// liked：分かっていればお気に入りかどうか（⋮ のメニューに渡す）
+pub fn track_row(key: &str, t: &Track, index: Option<usize>, current: bool, liked: Option<bool>, c: Colors, on_click: impl Fn(&mut Root, &mut Context<Root>) + 'static, cx: &mut Context<Root>) -> AnyElement {
     div().id(ElementId::from(SharedString::from(key.to_string()))).flex().items_center().gap_3().px_4().py(px(6.)).cursor_pointer()
         .hover(|s| s.bg(rgb(c.card2)))
         .on_click(cx.listener(move |this, _, _, cx| on_click(this, cx)))
@@ -74,6 +75,12 @@ pub fn track_row(key: &str, t: &Track, index: Option<usize>, current: bool, c: C
         .child(div().flex().flex_col().min_w_0().flex_1()
             .child(div().text_size(px(16.)).truncate().text_color(rgb(if current { c.accent } else { c.fg })).child(t.title.clone()))
             .child(div().text_size(px(13.)).truncate().text_color(rgb(c.sub)).child(t.artist.clone())))
+        .child({
+            let track = t.clone();
+            div().id(ElementId::from(SharedString::from(format!("{key}-more")))).p_1().cursor_pointer()
+                .on_click(cx.listener(move |this, _, _, cx| { cx.stop_propagation(); this.open_menu(crate::ui::menu::MenuTarget::Track { track: track.clone(), liked }, cx); }))
+                .child(crate::icons::icon("more").size(px(20.)).text_color(rgb(c.sub)))
+        })
         .into_any_element()
 }
 

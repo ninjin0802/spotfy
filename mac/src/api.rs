@@ -2,7 +2,7 @@
 use crate::bridge::{Bridge, BridgeError};
 use crate::lyrics::Lyrics;
 use crate::queue::{QItem, Queue};
-use crate::model::{Devices, About, Track, Profile, Recent, User, Card, HomeFeed, Page, page_method};
+use crate::model::{TrackInfo, Devices, About, Track, Profile, Recent, User, Card, HomeFeed, Page, page_method};
 use serde_json::{Value, json};
 use std::future::Future;
 
@@ -142,6 +142,22 @@ pub fn unqueue(b: &Bridge, i: &QItem) -> impl Future<Output = R<Value>> + use<> 
 pub fn reorder(b: &Bridge, i: &QItem, target: &QItem, after: bool) -> impl Future<Output = R<Value>> + use<> {
     act(b, "reorder", json!({"item": item(i), "target": item(target), "after": after}))
 }
+
+pub fn track_info(b: &Bridge, uri: &str) -> impl Future<Output = R<TrackInfo>> + use<> {
+    let f = b.call("trackInfo", json!({"uri": uri}));
+    async move { Ok(TrackInfo::parse(&f.await?)) }
+}
+pub fn in_library(b: &Bridge, uri: &str) -> impl Future<Output = R<bool>> + use<> {
+    let f = b.call("inLibrary", json!({"uri": uri}));
+    async move { Ok(f.await? == Value::Bool(true)) }
+}
+pub fn add_to_queue(b: &Bridge, uri: &str) -> impl Future<Output = R<Value>> + use<> { act(b, "queue", json!({"uri": uri})) }
+/// 作ったプレイリストの uri（返らなければ空）
+pub fn create_playlist(b: &Bridge, name: &str) -> impl Future<Output = R<String>> + use<> {
+    let f = b.call("createPlaylist", json!({"name": name}));
+    async move { Ok(f.await?.as_str().unwrap_or_default().to_string()) }
+}
+pub fn create_folder(b: &Bridge, name: &str) -> impl Future<Output = R<Value>> + use<> { act(b, "createFolder", json!({"name": name})) }
 
 pub fn devices(b: &Bridge) -> impl Future<Output = R<Devices>> + use<> {
     let f = b.call("devices", json!({}));

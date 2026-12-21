@@ -49,7 +49,7 @@ pub fn library(root: &Root, cx: &mut Context<Root>) -> AnyElement {
                     cx.notify();
                 })))
             .child(div().id("lib-add").p_2().cursor_pointer().child(icon("add").size(px(26.)).text_color(rgb(c.fg)))
-                .on_click(cx.listener(|this, _, _, _| this.todo("create"))))
+                .on_click(cx.listener(|this, _, _, cx| this.open_create(cx))))
     };
 
     let chips = div().flex().gap(px(6.)).px_4().py_1()

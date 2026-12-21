@@ -6,7 +6,7 @@ const DIR: &str = "../app/src/main/java/com/ninjin/spotifyweb/";
 fn main() {
     let mut out = String::from("pub static ICONS: &[(&str, &str)] = &[\n");
     let mut count = 0;
-    for (file, object, prefix) in [("Theme.kt", "ClassicIcons", ""), ("Theme.kt", "GlassIcons", "glass/"), ("Screens.kt", "LibIcons", "lib/"), ("Sheets.kt", "MenuIcons", "menu/"), ("Sheets.kt", "DevIcons", "dev/"), ("Extras.kt", "QIcons", "q/"), ("NativeApp.kt", "DrawerIcons", "drawer/"), ("HomeScreen.kt", "FeedIcons", "feed/")] {
+    for (file, object, prefix) in [("Theme.kt", "ClassicIcons", ""), ("Theme.kt", "GlassIcons", "glass/"), ("Screens.kt", "LibIcons", "lib/"), ("Sheets.kt", "MenuIcons", "menu/"), ("Sheets.kt", "DevIcons", "dev/"), ("Extras.kt", "QIcons", "q/"), ("NativeApp.kt", "DrawerIcons", "drawer/"), ("HomeScreen.kt", "FeedIcons", "feed/"), ("Extras.kt", "CreateIcons", "create/")] {
         let path = format!("{DIR}{file}");
         println!("cargo:rerun-if-changed={path}");
         let src = std::fs::read_to_string(&path).unwrap_or_else(|_| panic!("{file} を読めない"));

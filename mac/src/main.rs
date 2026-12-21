@@ -122,6 +122,15 @@ pub(crate) struct Root {
     pub(crate) next_up: Option<(String, Option<model::Track>)>,
     pub(crate) lyrics_shown: std::cell::Cell<Option<usize>>,
     pub(crate) lyrics_scroll: gpui::ScrollHandle,
+    /// 「⋮」の曲メニューで調べた曲の情報（None は調べ中、Some(None) は調べられなかった）
+    pub(crate) menu_info: Option<Option<model::TrackInfo>>,
+    /// 調べ終わる前に押された「アルバムに移動」(true)・「アーティストに移動」(false)
+    menu_go: Option<bool>,
+    /// 「⋮」のページメニュー：ライブラリにあるか（分かるまで None で、項目を出さない）
+    pub(crate) menu_lib: Option<bool>,
+    /// 作成のシートで名前を付けているもの（"playlist"・"folder"）
+    pub(crate) create_kind: Option<&'static str>,
+    pub(crate) create_input: Entity<ui::input::TextInput>,
     /// クロスフェードをオンに戻したときの秒
     pub(crate) xf_last: u8,
     /// 窓を閉じても再生を続けるか（設定で変えたらすぐ効く）
@@ -187,6 +196,8 @@ impl Root {
         cx.subscribe(&search_input, |this, input, _: &ui::input::Changed, cx| { let q = input.read(cx).text().trim().to_string(); this.on_query(q, cx); }).detach();
         let profile_input = cx.new(|cx| ui::input::TextInput::new(tr("名前", "Name"), cx));
         cx.observe(&profile_input, |_, _, cx| cx.notify()).detach();
+        let create_input = cx.new(|cx| { let mut i = ui::input::TextInput::new("", cx); i.center = true; i });
+        cx.observe(&create_input, |_, _, cx| cx.notify()).detach();
         let lib_input = cx.new(|cx| ui::input::TextInput::new(tr("マイライブラリを検索", "Search Your Library"), cx));
         cx.subscribe(&lib_input, |this, input, _: &ui::input::Changed, cx| { this.lib.query = Some(input.read(cx).text().to_string()); cx.notify(); }).detach();
         Root { log, colors, focus, web, bridge, logged_in: None, ready: false, host: String::new(), state, nav: Nav::default(),
@@ -194,7 +205,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), art_pending: Default::default(), lyrics: None, queue_for: String::new(), queue: None, queue_edit: false, qdrag: None, timer: Default::default(), timer_task: None, devices: None, dev_busy: None, dev_failed: None, about: None, next_up: None, lyrics_open: false, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), art_pending: Default::default(), lyrics: None, queue_for: String::new(), queue: None, queue_edit: false, qdrag: None, timer: Default::default(), timer_task: None, devices: None, dev_busy: None, dev_failed: None, about: None, next_up: None, lyrics_open: false, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), menu_info: None, menu_go: None, menu_lib: None, create_kind: None, create_input, xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -249,6 +260,13 @@ impl Root {
 }
 
 impl Root {
+    pub(crate) fn reload_library(&mut self, cx: &mut Context<Self>) {
+        self.run(api::library(&self.bridge), "library", cx, |this, l, _| {
+            let _ = this.store.cache_set("library", &serde_json::Value::from(l.iter().map(Card::to_json).collect::<Vec<_>>()).to_string());
+            this.library = l;
+        });
+    }
+
     /// 準備ができたら、ホーム・ライブラリ・検索のタイルを読み直す
     fn refresh(&mut self, cx: &mut Context<Self>) {
         self.run(api::user(&self.bridge), "user", cx, |this, u, _| {
@@ -259,10 +277,7 @@ impl Root {
             let _ = this.store.cache_set("home", &h.to_json().to_string());
             this.home = Some(h);
         });
-        self.run(api::library(&self.bridge), "library", cx, |this, l, _| {
-            let _ = this.store.cache_set("library", &serde_json::Value::from(l.iter().map(Card::to_json).collect::<Vec<_>>()).to_string());
-            this.library = l;
-        });
+        self.reload_library(cx);
         self.run(api::browse(&self.bridge), "browse", cx, |this, b, _| {
             let _ = this.store.cache_set("browse", &serde_json::Value::from(b.iter().map(Card::to_json).collect::<Vec<_>>()).to_string());
             this.browse = b;
@@ -433,6 +448,103 @@ impl Root {
         if sh == ui::sheet::Sheet::Queue { self.queue_edit = false; self.load_queue(cx); }
         if sh == ui::sheet::Sheet::Devices && self.sheet != Some(sh.clone()) { self.dev_failed = None; self.poll_devices(cx); }
         self.sheet = Some(sh);
+        cx.notify();
+    }
+
+    /// 「⋮」のメニューを開く。曲ならアルバム・アーティスト・お気に入りか、ページならライブラリにあるかを裏で調べる
+    pub(crate) fn open_menu(&mut self, t: ui::menu::MenuTarget, cx: &mut Context<Self>) {
+        (self.menu_info, self.menu_go, self.menu_lib) = (None, None, None);
+        let sh = ui::sheet::Sheet::Menu(t.clone());
+        let want = sh.clone();
+        match t {
+            ui::menu::MenuTarget::Track { track, .. } => {
+                let f = api::track_info(&self.bridge, &track.uri);
+                cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                    let r = f.await.ok();
+                    let _ = this.update(cx, |this, cx| {
+                        if this.sheet.as_ref() != Some(&want) { return; }
+                        this.menu_info = Some(r);
+                        if let Some(album) = this.menu_go.take() { this.menu_go_to(album, cx); }
+                        cx.notify();
+                    });
+                }).detach();
+            }
+            ui::menu::MenuTarget::Page { uri, .. } => {
+                let f = api::in_library(&self.bridge, &uri);
+                cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+                    let r = f.await;
+                    let _ = this.update(cx, |this, cx| { if let Err(e) = &r { note(&this.log, "bridge.error", &format!("inLibrary {e:?}")); }
+                        let r = r.ok(); if this.sheet.as_ref() == Some(&want) { this.menu_lib = r; cx.notify(); } });
+                }).detach();
+            }
+        }
+        self.open_sheet(sh, cx);
+    }
+
+    /// 曲メニューの「アルバムに移動」「アーティストに移動」。調べ中なら、済んでから動く
+    pub(crate) fn menu_go_to(&mut self, album: bool, cx: &mut Context<Self>) {
+        let Some(info) = &self.menu_info else { self.menu_go = Some(album); return };
+        let uri = info.as_ref().map(|i| if album { i.album.clone() } else { i.artist.clone() }).unwrap_or_default();
+        if uri.is_empty() {
+            self.toast(if album { tr("アルバムが見つかりませんでした", "Couldn't find the album") } else { tr("アーティストが見つかりませんでした", "Couldn't find the artist") }, cx);
+            return;
+        }
+        self.go_to(&uri, cx);
+    }
+
+    /// メニューを閉じ、プレーヤーも閉じてページを開く
+    pub(crate) fn go_to(&mut self, uri: &str, cx: &mut Context<Self>) {
+        self.sheet = None;
+        self.nav.player_open = false;
+        self.open(uri, cx);
+    }
+
+    /// メニューの操作：先に閉じ、済んだらお知らせ
+    pub(crate) fn menu_act(&mut self, f: impl std::future::Future<Output = Result<serde_json::Value, BridgeError>> + 'static, key: &str, done: &'static str, cx: &mut Context<Self>) {
+        self.sheet = None;
+        self.run(f, key, cx, move |this, _, cx| this.toast(done, cx));
+    }
+
+    /// リンクをクリップボードへ
+    pub(crate) fn copy_link(&mut self, uri: &str, cx: &mut Context<Self>) {
+        self.sheet = None;
+        let Some(url) = model::share_url(uri) else { return };
+        cx.write_to_clipboard(gpui::ClipboardItem::new_string(url));
+        self.toast(tr("リンクをコピーしました", "Link copied"), cx);
+    }
+
+    /// ライブラリの「＋」：作成のシート
+    pub(crate) fn open_create(&mut self, cx: &mut Context<Self>) {
+        self.create_kind = None;
+        self.open_sheet(ui::sheet::Sheet::Create, cx);
+    }
+
+    /// 作るものを選んだ：名前の欄に決まりの名前を入れてフォーカス
+    pub(crate) fn name_new(&mut self, kind: &'static str, window: &mut Window, cx: &mut Context<Self>) {
+        self.create_kind = Some(kind);
+        let name = if kind == "playlist" { tr("マイプレイリスト", "My playlist") } else { tr("新しいフォルダ", "New folder") };
+        self.create_input.update(cx, |i, cx| i.set_text(name, window, cx));
+        window.focus(&self.create_input.focus_handle(cx), cx);
+        cx.notify();
+    }
+
+    /// 名前を付けて作る（空なら作らない）。プレイリストは作ったらそのページを開く
+    pub(crate) fn create_now(&mut self, cx: &mut Context<Self>) {
+        let name = self.create_input.read(cx).text().trim().to_string();
+        let Some(kind) = self.create_kind.filter(|_| !name.is_empty()) else { return };
+        self.sheet = None;
+        let done = if i18n::is_ja() { format!("「{name}」を作成しました") } else { format!("Created \"{name}\"") };
+        let bridge = self.bridge.clone();
+        let f = async move {
+            if kind == "playlist" { api::create_playlist(&bridge, &name).await } else { api::create_folder(&bridge, &name).await.map(|_| String::new()) }
+        };
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let r = f.await;
+            let _ = this.update(cx, |this, cx| match r {
+                Ok(uri) => { this.toast(&done, cx); this.reload_library(cx); if !uri.is_empty() { this.open(&uri, cx); } }
+                Err(e) => { note(&this.log, "bridge.error", &format!("create {e:?}")); this.toast(tr("作成できませんでした", "Couldn't create it"), cx); }
+            });
+        }).detach();
         cx.notify();
     }
 
@@ -742,7 +854,6 @@ impl Root {
         let _ = std::process::Command::new("open").arg("-R").arg(self.log.path()).spawn();
     }
 
-    pub(crate) fn todo(&self, what: &str) { note(&self.log, "ui.todo", what); }
 }
 
 fn cached(store: &Store, key: &str) -> Option<serde_json::Value> {

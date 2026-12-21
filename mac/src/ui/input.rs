@@ -36,6 +36,8 @@ pub fn bind_keys(cx: &mut App) {
 pub struct TextInput {
     pub placeholder_color: Hsla,
     pub cursor_color: Hsla,
+    /// 文字を真ん中に寄せる（作成のシートの名前）
+    pub center: bool,
     focus_handle: FocusHandle,
     content: SharedString,
     placeholder: SharedString,
@@ -52,7 +54,7 @@ impl EventEmitter<Changed> for TextInput {}
 impl TextInput {
     pub fn new(placeholder: &str, cx: &mut Context<Self>) -> Self {
         TextInput {
-            placeholder_color: gpui::rgb(0x6A6A6A).into(), cursor_color: gpui::white(),
+            placeholder_color: gpui::rgb(0x6A6A6A).into(), cursor_color: gpui::white(), center: false,
             focus_handle: cx.focus_handle(), content: "".into(), placeholder: SharedString::from(placeholder.to_string()),
             selected_range: 0..0, selection_reversed: false, marked_range: None, last_layout: None, last_bounds: None, is_selecting: false,
         }
@@ -487,6 +489,12 @@ struct TextElement {
     input: Entity<TextInput>,
 }
 
+/// 真ん中寄せなら、文字の幅だけの枠を真ん中に置く（クリックの位置もこの枠で読む）
+fn shifted(b: Bounds<Pixels>, width: Pixels, center: bool) -> Bounds<Pixels> {
+    if !center || width >= b.size.width { return b; }
+    Bounds::new(point(b.left() + (b.size.width - width) / 2., b.top()), b.size)
+}
+
 struct PrepaintState {
     line: Option<ShapedLine>,
     cursor: Option<PaintQuad>,
@@ -579,6 +587,7 @@ impl Element for TextElement {
             .text_system()
             .shape_line(display_text, font_size, &runs, None);
 
+        let bounds = shifted(bounds, line.width, input.center);
         let cursor_pos = line.x_for_index(cursor);
         let (selection, cursor) = if selected_range.is_empty() {
             (
@@ -627,6 +636,7 @@ impl Element for TextElement {
         cx: &mut App,
     ) {
         let focus_handle = self.input.read(cx).focus_handle.clone();
+        let bounds = shifted(bounds, prepaint.line.as_ref().map_or(px(0.), |l| l.width), self.input.read(cx).center);
         window.handle_input(
             &focus_handle,
             ElementInputHandler::new(bounds, self.input.clone()),

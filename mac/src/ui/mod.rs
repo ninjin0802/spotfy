@@ -1,9 +1,11 @@
+pub mod create;
 pub mod devices;
 pub mod drawer;
 pub mod home;
 pub mod input;
 pub mod library;
 pub mod lyrics;
+pub mod menu;
 pub mod mini_player;
 pub mod page;
 pub mod player;
@@ -19,7 +21,7 @@ pub mod timer;
 
 use crate::Root;
 use crate::nav::Tab;
-use gpui::{AnyElement, Context, prelude::*};
+use gpui::{AnyElement, Context};
 
 /// 真ん中の画面。全画面プレーヤー → 積んだページ → タブの画面 の順に、上にあるものを出す
 pub fn content(root: &Root, cx: &mut Context<Root>) -> AnyElement {
@@ -43,6 +45,6 @@ pub fn sheet_body(root: &Root, sh: &sheet::Sheet, cx: &mut Context<Root>) -> Any
     if *sh == sheet::Sheet::Devices { return devices::devices_sheet(root, cx); }
     if *sh == sheet::Sheet::Timer { return timer::timer_sheet(root, cx); }
     if *sh == sheet::Sheet::EditProfile { return sheet::sheet(Some(crate::i18n::tr("プロフィールを編集", "Edit profile")), profile::edit_sheet(root, cx), root.colors, cx); }
-    let body = gpui::div().p_4().child(format!("{sh:?}")).into_any_element();
-    sheet::sheet(None, body, root.colors, cx)
+    if let sheet::Sheet::Menu(t) = sh { return sheet::sheet(None, menu::menu(root, t, cx), root.colors, cx); }
+    sheet::sheet(None, create::create(root, cx), root.colors, cx)
 }

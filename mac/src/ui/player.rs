@@ -33,7 +33,11 @@ pub fn player(root: &Root, h: Pixels, cx: &mut Context<Root>) -> gpui::AnyElemen
             .child(div().flex_1().min_w_0().flex().flex_col().items_center()
                 .child(div().text_size(px(11.)).child(s.context_label()))
                 .child(div().text_size(px(13.)).font_weight(FontWeight::BOLD).truncate().child(s.context_name.clone())))
-            .child(icon_btn("pl-more", "more", 24., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, _| this.todo("menu")))))
+            .child(icon_btn("pl-more", "more", 24., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                let Some(s) = this.state.as_ref() else { return };
+                let track = crate::model::Track { uri: s.uri.clone(), title: s.title.clone(), artist: s.artist.clone(), image: s.image.clone(), dur: 0 };
+                this.open_menu(crate::ui::menu::MenuTarget::Track { track, liked: None }, cx);
+            }))))
         // ジャケット：窓に合わせて最大 480
         .child(div().flex_1().min_h_0().w_full().flex().items_center().justify_center().py_4()
             .child(div().size(px(480.)).max_w_full().max_h_full().rounded(px(8.)).overflow_hidden().child(cover(&s.image, 480., false, c))))

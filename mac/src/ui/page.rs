@@ -78,13 +78,14 @@ fn actions(root: &Root, p: &Page, cx: &mut Context<Root>) -> AnyElement {
         Some(div().id("page-follow").cursor_pointer().child(icon(if saved { "check" } else { "add" }).size(px(28.)).text_color(rgb(if saved { c.accent } else { c.sub }))).into_any_element())
     } else { None };
     let first = p.tracks.first().map(|t| t.uri.clone());
+    let target = crate::ui::menu::MenuTarget::Page { uri: p.uri.clone(), title: p.title.clone(), subtitle: p.subtitle.clone(), image: p.image.clone(), artist_uri: p.artist_uri.clone(), artist: p.artist.clone() };
     let play_uri = p.uri.clone();
     div().flex().items_center().gap_4().px_4().py_3()
         .when_some(follow, |d, f| d.child(div().id("follow-wrap").on_click(cx.listener(move |this, _, _, cx| {
             let u = uri.clone();
             this.run(crate::api::follow(&this.bridge, &u, !saved), "follow", cx, move |this, _, _| this.pages.update(&u, |p| p.saved = !saved));
         })).child(f)))
-        .child(div().id("page-more").cursor_pointer().on_click(cx.listener(|this, _, _, _| this.todo("menu"))).child(icon("more").size(px(24.)).text_color(rgb(c.sub))))
+        .child(div().id("page-more").cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.open_menu(target.clone(), cx))).child(icon("more").size(px(24.)).text_color(rgb(c.sub))))
         .child(div().flex_1())
         .child(div().id("page-play").size(px(54.)).rounded_full().bg(rgb(c.accent)).flex().items_center().justify_center().cursor_pointer()
             .on_click(cx.listener(move |this, _, _, cx| {
@@ -100,11 +101,12 @@ fn tracks(root: &Root, p: &Page, cx: &mut Context<Root>) -> AnyElement {
     let c = root.colors;
     let now = root.state.as_ref().map(|s| s.uri.clone()).unwrap_or_default();
     let artist = p.kind == "artist";
+    let liked = (p.uri == "spotify:collection:tracks").then_some(true);
     div().flex().flex_col()
         .when(artist && !p.tracks.is_empty(), |d| d.child(div().px_4().mt_2().mb_2().text_size(px(20.)).font_weight(FontWeight::BOLD).child(tr("人気曲", "Popular"))))
         .children(p.tracks.iter().enumerate().map(|(i, t)| {
             let (page, track) = (p.uri.clone(), t.uri.clone());
-            track_row(&format!("tr-{i}"), t, artist.then_some(i), t.uri == now, c, move |this, cx| {
+            track_row(&format!("tr-{i}"), t, artist.then_some(i), t.uri == now, liked, c, move |this, cx| {
                 let f = if artist { crate::api::play(&this.bridge, &track, None) } else { crate::api::play(&this.bridge, &page, Some(&track)) };
                 this.run(f, "play", cx, |_, _, _| {});
             }, cx)
