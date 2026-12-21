@@ -53,6 +53,13 @@ mod tests {
     }
 
     #[test]
+    fn screen_icon_sets_present() {
+        for n in ["lib/sort", "menu/share", "dev/speaker", "q/timer", "drawer/history", "feed/mute"] {
+            assert!(get(n).contains("<path"), "{n}");
+        }
+    }
+
+    #[test]
     fn glass_icons_present() {
         assert!(get("glass/lyrics").contains("<path"));
         assert!(Assets.load("icons/nothing.svg").unwrap().is_none());

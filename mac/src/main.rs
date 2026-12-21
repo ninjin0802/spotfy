@@ -13,6 +13,7 @@ mod page;
 mod seek;
 mod store;
 mod theme;
+mod toast;
 mod ui;
 mod web;
 
@@ -66,6 +67,8 @@ pub(crate) struct Root {
     pub(crate) library: Vec<Card>,
     pub(crate) browse: Vec<Card>,
     pub(crate) lib: library_view::LibraryUi,
+    pub(crate) sheet: Option<ui::sheet::Sheet>,
+    toast: Option<toast::Toast>,
     /// 検索の入力中の画面
     pub(crate) search: SearchUi,
     pub(crate) search_input: Entity<ui::input::TextInput>,
@@ -142,7 +145,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), search: Default::default(), search_input, lib_input, failed: Default::default(), store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -314,6 +317,7 @@ impl Root {
     pub(crate) fn share(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.state.as_ref().and_then(|s| s.uri.strip_prefix("spotify:track:")).map(str::to_string) else { return };
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(format!("https://open.spotify.com/track/{id}")));
+        self.toast(tr("リンクをコピーしました", "Link copied"), cx);
     }
 
     /// 検索欄を開く：最近の検索を読み、入力欄にフォーカス
@@ -357,8 +361,9 @@ impl Root {
         cx.notify();
     }
 
-    /// 戻る（⌘[・Esc・マウスの戻る）。ライブラリ内の検索を開いていれば、まずそれを閉じる
+    /// 戻る（⌘[・Esc・マウスの戻る）。シート → 全画面プレーヤー → …。ライブラリ内の検索を開いていれば、ページより後に閉じる
     fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sheet.take().is_some() { cx.notify(); return; }
         let lib_query = !self.nav.player_open && self.nav.tab == Tab::Library && self.nav.top().is_none() && self.lib.query.take().is_some();
         let page = !self.nav.player_open && self.nav.top().is_some();
         if lib_query || self.nav.back() {
@@ -367,6 +372,18 @@ impl Root {
             window.focus(&self.focus, cx);
             cx.notify();
         }
+    }
+
+    pub(crate) fn open_sheet(&mut self, sh: ui::sheet::Sheet, cx: &mut Context<Self>) { self.sheet = Some(sh); cx.notify(); }
+
+    /// 下に少しのあいだお知らせを出す
+    pub(crate) fn toast(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.toast = Some(toast::Toast::new(text, Instant::now()));
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(toast::SHOW).await;
+            let _ = this.update(cx, |this, cx| { if this.toast.as_ref().is_some_and(|t| !t.visible(Instant::now())) { this.toast = None; cx.notify(); } });
+        }).detach();
+        cx.notify();
     }
 
     pub(crate) fn todo(&self, what: &str) { note(&self.log, "ui.todo", what); }
@@ -396,6 +413,8 @@ impl Render for Root {
                 .child(div().flex_1().min_w_0().h_full().child(ui::content(self, cx))))
             .child(ui::mini_player::mini_player(self, cx))
             .when(self.nav.player_open, |d| d.child(div().absolute().inset_0().child(ui::player::player(self, cx))))
+            .when_some(self.sheet.clone(), |d, sh| d.child(ui::sheet_body(self, &sh, cx)))
+            .when_some(self.toast.as_ref().map(|t| t.text.clone()), |d, t| d.child(ui::sheet::toast(&t)))
             .child(web)
     }
 }

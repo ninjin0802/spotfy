@@ -62,10 +62,10 @@ pub fn player(root: &Root, cx: &mut Context<Root>) -> gpui::AnyElement {
                     .when(s.repeat == 2, |d| d.child(div().absolute().top(px(2.)).right(px(2.)).text_size(px(9.)).font_weight(FontWeight::BOLD).text_color(rgb(c.accent)).child("1")))))
             // 下段：デバイス・共有・キュー
             .child(div().flex().items_center().mt_2()
-                .child(icon_btn("pl-device", "device", 20., if s.device.is_empty() { c.fg } else { c.accent }).on_click(cx.listener(|this, _: &ClickEvent, _, _| this.todo("devices"))))
+                .child(icon_btn("pl-device", "device", 20., if s.device.is_empty() { c.fg } else { c.accent }).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_sheet(crate::ui::sheet::Sheet::Devices, cx))))
                 .when(!s.device.is_empty(), |d| d.child(div().text_size(px(12.)).text_color(rgb(c.accent)).child(s.device.clone())))
                 .child(div().flex_1())
                 .child(icon_btn("pl-share", "share", 20., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.share(cx))))
-                .child(icon_btn("pl-queue", "queue", 20., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, _| this.todo("queue"))))))
+                .child(icon_btn("pl-queue", "queue", 20., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_sheet(crate::ui::sheet::Sheet::Queue, cx))))))
         .into_any_element()
 }
