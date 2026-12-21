@@ -74,3 +74,22 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -no-audio -no-snapshot -no-boot-anim -gpu swiftshader_indirect
           script: SMOKE_SERIAL=emulator-5554 SMOKE_CASES=${{ matrix.cases }} scripts/smoke-test.sh app-release.apk
+
+  # Mac 版（mac/）。Rust のテストとリリースビルド、Mac の連絡口（shim.js）のテスト
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: mac
+      - name: Mac の連絡口のテスト（偽物のページで shim.js と polyfill.js を動かす）
+        run: node mac/tests/shim-test.mjs
+      - name: テスト
+        run: cd mac && cargo test
+      - name: ビルド（リリース設定）
+        run: cd mac && cargo build --release
