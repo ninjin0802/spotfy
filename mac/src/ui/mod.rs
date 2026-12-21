@@ -1,4 +1,5 @@
 pub mod home;
+pub mod library;
 pub mod mini_player;
 pub mod page;
 pub mod player;
@@ -14,6 +15,7 @@ pub fn content(root: &Root, cx: &mut Context<Root>) -> AnyElement {
     let c = root.colors;
     if let Some(uri) = root.nav.top() { let uri = uri.to_string(); return page::page(root, &uri, cx); }
     if root.nav.tab == Tab::Home { return home::home(root, cx); }
+    if root.nav.tab == Tab::Library { return library::library(root, cx); }
     let label = match (root.nav.top(), root.nav.tab) {
         (Some(uri), _) => uri.to_string(),
         (None, Tab::Home) => "home".into(),

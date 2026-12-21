@@ -16,7 +16,9 @@ pub fn cover(url: &str, size: f32, round: bool, c: Colors) -> AnyElement {
     let base = div().size(px(size)).flex_none().overflow_hidden().bg(rgb(c.card2));
     let base = if round { base.rounded_full() } else { base.rounded(px(4.)) };
     if url.is_empty() { return base.into_any_element(); }
-    base.child(img(SharedString::from(url.to_string())).size_full().object_fit(gpui::ObjectFit::Cover)).into_any_element()
+    // overflow_hidden は角丸で切らないので、画像にも角丸を付ける
+    let i = img(SharedString::from(url.to_string())).size_full().object_fit(gpui::ObjectFit::Cover);
+    base.child(if round { i.rounded_full() } else { i.rounded(px(4.)) }).into_any_element()
 }
 
 /// 中央に Sub 15 の文字

@@ -3,7 +3,7 @@ use crate::Root;
 use crate::i18n::tr;
 use crate::icons::icon;
 use crate::nav::Tab;
-use gpui::{Context, img, div, prelude::*, px, rgb};
+use gpui::{Context, div, prelude::*, px, rgb};
 
 fn tab_label(t: Tab) -> (&'static str, &'static str) {
     match t {
@@ -23,12 +23,13 @@ pub fn sidebar(root: &Root, cx: &mut Context<Root>) -> impl IntoElement {
             .child(icon(name).size(px(24.)).text_color(rgb(color)))
             .child(label)
     });
-    let items = root.library.iter().map(|card| {
+    let lib = crate::library_view::with_liked(&root.library);
+    let items = lib.iter().map(|card| {
         let uri = card.uri.clone();
         div().id(gpui::SharedString::from(format!("lib-{}", card.uri))).flex().items_center().gap_3().px_3().py_1().rounded_md().cursor_pointer()
             .hover(|s| s.bg(rgb(c.card2)))
             .on_click(cx.listener(move |this, _, _, cx| this.open(&uri, cx)))
-            .child(img(card.image.clone()).size(px(40.)).flex_none().when(card.round, |i| i.rounded_full()).when(!card.round, |i| i.rounded(px(4.))).bg(rgb(c.card2)))
+            .child(crate::ui::library::lib_cover(card, Some(40.), c))
             .child(div().flex().flex_col().min_w_0()
                 .child(div().text_size(px(14.)).text_color(rgb(c.fg)).truncate().child(card.title.clone()))
                 .child(div().text_size(px(12.)).text_color(rgb(c.sub)).truncate().child(card.subtitle.clone())))

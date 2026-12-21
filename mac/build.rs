@@ -1,15 +1,16 @@
-// Android の Theme.kt にあるアイコンのパスを読み、SVG にして OUT_DIR/icons.rs に書く（写しを持たない）
+// Android の Theme.kt（と Screens.kt のライブラリ用）にあるアイコンのパスを読み、SVG にして OUT_DIR/icons.rs に書く（写しを持たない）
 use std::fmt::Write as _;
 
-const THEME: &str = "../app/src/main/java/com/ninjin/spotifyweb/Theme.kt";
+const DIR: &str = "../app/src/main/java/com/ninjin/spotifyweb/";
 
 fn main() {
-    println!("cargo:rerun-if-changed={THEME}");
-    let src = std::fs::read_to_string(THEME).expect("Theme.kt を読めない");
     let mut out = String::from("pub static ICONS: &[(&str, &str)] = &[\n");
     let mut count = 0;
-    for (object, prefix) in [("ClassicIcons", ""), ("GlassIcons", "glass/")] {
-        let start = src.find(&format!("object {object} {{")).unwrap_or_else(|| panic!("Theme.kt に {object} が無い"));
+    for (file, object, prefix) in [("Theme.kt", "ClassicIcons", ""), ("Theme.kt", "GlassIcons", "glass/"), ("Screens.kt", "LibIcons", "lib/")] {
+        let path = format!("{DIR}{file}");
+        println!("cargo:rerun-if-changed={path}");
+        let src = std::fs::read_to_string(&path).unwrap_or_else(|_| panic!("{file} を読めない"));
+        let start = src.find(&format!("object {object} {{")).unwrap_or_else(|| panic!("{file} に {object} が無い"));
         let body = &src[start..];
         let body = &body[..body.find("\n}").expect("object の終わりが無い")];
         for line in body.lines() {

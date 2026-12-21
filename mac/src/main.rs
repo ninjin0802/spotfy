@@ -6,6 +6,7 @@ mod i18n;
 mod icons;
 mod model;
 mod nav;
+mod library_view;
 mod log;
 mod page;
 mod seek;
@@ -62,6 +63,7 @@ pub(crate) struct Root {
     pub(crate) feeds: std::collections::HashMap<String, HomeFeed>,
     pub(crate) library: Vec<Card>,
     pub(crate) browse: Vec<Card>,
+    pub(crate) lib: library_view::LibraryUi,
     pub(crate) pages: PageCache,
     pub(crate) page_scroll: gpui::ScrollHandle,
     pub(crate) seek: seek::Seek,
@@ -126,7 +128,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), failed: Default::default(), store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), failed: Default::default(), store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
