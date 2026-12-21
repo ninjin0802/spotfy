@@ -56,6 +56,9 @@ pub(crate) struct Root {
     pub(crate) nav: Nav,
     /// 画面の中身（前回の結果を先に出し、準備ができたら読み直す）
     pub(crate) home: Option<HomeFeed>,
+    /// ホームのチップ（"" はすべて）と、チップごとの結果
+    pub(crate) facet: String,
+    pub(crate) feeds: std::collections::HashMap<String, HomeFeed>,
     pub(crate) library: Vec<Card>,
     pub(crate) browse: Vec<Card>,
     pub(crate) pages: PageCache,
@@ -113,6 +116,7 @@ impl Root {
             home: cached(&store, "home").map(|v| HomeFeed::parse(&v)),
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
+            facet: String::new(), feeds: Default::default(),
             pages: PageCache::default(), failed: Default::default(), store, _tasks: vec![ipc, evals, tick] }
     }
 
@@ -170,7 +174,7 @@ impl Root {
 impl Root {
     /// 準備ができたら、ホーム・ライブラリ・検索のタイルを読み直す
     fn refresh(&mut self, cx: &mut Context<Self>) {
-        self.run(api::home(&self.bridge, ""), "home", cx, |this, h, _| {
+        self.run(api::home(&self.bridge, ""), "home:", cx, |this, h, _| {
             let _ = this.store.cache_set("home", &h.to_json().to_string());
             this.home = Some(h);
         });
@@ -213,6 +217,16 @@ impl Root {
     /// ページを読む。覚えていれば先に出ていて、裏で差し替える
     pub(crate) fn load_page(&mut self, uri: &str, cx: &mut Context<Self>) {
         self.run(api::page(&self.bridge, uri), uri, cx, |this, p, _| this.pages.put(p));
+    }
+
+    /// ホームのチップを替える。覚えていなければ読む
+    pub(crate) fn set_facet(&mut self, facet: &str, cx: &mut Context<Self>) {
+        self.facet = facet.to_string();
+        if !facet.is_empty() {
+            let f = facet.to_string();
+            self.run(api::home(&self.bridge, facet), &format!("home:{facet}"), cx, move |this, h, _| { this.feeds.insert(f, h); });
+        }
+        cx.notify();
     }
 
     pub(crate) fn select(&mut self, tab: Tab, cx: &mut Context<Self>) {

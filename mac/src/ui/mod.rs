@@ -1,3 +1,4 @@
+pub mod home;
 pub mod mini_player;
 pub mod parts;
 pub mod sidebar;
@@ -7,8 +8,9 @@ use crate::nav::Tab;
 use gpui::{AnyElement, Context, div, prelude::*, rgb};
 
 /// 真ん中の画面。全画面プレーヤー → 積んだページ → タブの画面 の順に、上にあるものを出す
-pub fn content(root: &Root, _cx: &mut Context<Root>) -> AnyElement {
+pub fn content(root: &Root, cx: &mut Context<Root>) -> AnyElement {
     let c = root.colors;
+    if root.nav.top().is_none() && root.nav.tab == Tab::Home { return home::home(root, cx); }
     let label = match (root.nav.top(), root.nav.tab) {
         (Some(uri), _) => uri.to_string(),
         (None, Tab::Home) => "home".into(),
