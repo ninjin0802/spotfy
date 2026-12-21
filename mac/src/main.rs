@@ -1,5 +1,6 @@
 // spotfy の Mac 版。見えない WKWebView で Spotify Web Player を動かし、画面は gpui で描く
 mod bridge;
+mod page;
 mod store;
 
 use gpui::{
