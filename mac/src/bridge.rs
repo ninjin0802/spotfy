@@ -1,0 +1,290 @@
+// 裏で動く Web Player（bridge.js）とのやりとり。Android の Bridge.kt と同じ受け持ち
+use futures::channel::oneshot;
+use serde::Deserialize;
+use serde_json::Value;
+use std::collections::HashMap;
+use std::future::Future;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// 返事を待つ長さ（Android と同じ）
+pub const CALL_TIMEOUT: Duration = Duration::from_secs(40);
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum BridgeError {
+    Timeout,
+    /// ページを移った・読み直した
+    Reset,
+    Js(String),
+}
+
+#[derive(Debug)]
+pub enum PageEvent {
+    Ready,
+    Health(Vec<String>),
+    State(PlayerState),
+    Playing(bool),
+    Debug { event: String, detail: String },
+    Other(Value),
+}
+
+/// bridge.js の snapshot()。Spotify の更新で欄が欠けても、初めの値で埋める
+#[derive(Debug, Clone, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PlayerState {
+    pub has: bool,
+    pub uri: String,
+    pub title: String,
+    pub artist: String,
+    pub album: String,
+    pub image: String,
+    pub artist_uri: String,
+    pub device: String,
+    pub device_type: String,
+    pub context_name: String,
+    pub context_uri: String,
+    pub playing: bool,
+    pub buffering: bool,
+    pub liked: bool,
+    pub pos: f64,
+    pub dur: f64,
+    pub shuffle: bool,
+    pub repeat: i64,
+    #[serde(skip)]
+    pub received_at: Instant,
+}
+
+impl Default for PlayerState {
+    fn default() -> Self {
+        PlayerState {
+            has: false, uri: String::new(), title: String::new(), artist: String::new(), album: String::new(),
+            image: String::new(), artist_uri: String::new(), device: String::new(), device_type: String::new(),
+            context_name: String::new(), context_uri: String::new(), playing: false, buffering: false,
+            liked: false, pos: 0.0, dur: 0.0, shuffle: false, repeat: 0, received_at: Instant::now(),
+        }
+    }
+}
+
+impl PlayerState {
+    /// いまの位置（ms）。再生中なら受け取ってから経った分を足す
+    pub fn position_now(&self) -> f64 {
+        if !self.playing {
+            return self.pos;
+        }
+        (self.pos + self.received_at.elapsed().as_secs_f64() * 1000.0).min(self.dur.max(self.pos))
+    }
+}
+
+/// ページで動かす呼び出し。名前と引数は JSON にし、< も逃がしてページのコードとして読まれないようにする
+pub fn call_script(id: u64, method: &str, args: &Value) -> String {
+    let q = |v: &Value| v.to_string().replace('<', "\\u003c");
+    format!("window.__mb && __mb.call({id}, {}, {})", q(&Value::from(method)), q(args))
+}
+
+struct Pending {
+    tx: oneshot::Sender<Result<Value, BridgeError>>,
+    at: Instant,
+}
+
+#[derive(Default)]
+struct Inner {
+    ready: bool,
+    /// 準備ができる前に頼まれた呼び出し
+    queued: Vec<String>,
+    pending: HashMap<u64, Pending>,
+}
+
+pub struct Bridge {
+    eval: Arc<dyn Fn(String) + Send + Sync>,
+    next_id: AtomicU64,
+    inner: Mutex<Inner>,
+}
+
+impl Bridge {
+    pub fn new(eval: Arc<dyn Fn(String) + Send + Sync>) -> Bridge {
+        Bridge { eval, next_id: AtomicU64::new(1), inner: Mutex::default() }
+    }
+
+    pub fn call(&self, method: &str, args: Value) -> impl Future<Output = Result<Value, BridgeError>> + use<> {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let (tx, rx) = oneshot::channel();
+        let script = call_script(id, method, &args);
+        let send_now = {
+            let mut g = self.inner.lock().unwrap();
+            g.pending.insert(id, Pending { tx, at: Instant::now() });
+            if !g.ready { g.queued.push(script.clone()); }
+            g.ready
+        };
+        if send_now { (self.eval)(script); }
+        async move { rx.await.unwrap_or(Err(BridgeError::Reset)) }
+    }
+
+    /// ページからの知らせ。bres はここで済ませて None
+    pub fn on_message(&self, raw: &str) -> Option<PageEvent> {
+        let m: Value = serde_json::from_str(raw).ok()?;
+        let text = |k: &str| m[k].as_str().unwrap_or_default().to_string();
+        Some(match m["type"].as_str().unwrap_or_default() {
+            "bready" => {
+                let queued = {
+                    let mut g = self.inner.lock().unwrap();
+                    g.ready = true;
+                    std::mem::take(&mut g.queued)
+                };
+                queued.into_iter().for_each(|s| (self.eval)(s));
+                PageEvent::Ready
+            }
+            "bres" => {
+                let p = self.inner.lock().unwrap().pending.remove(&m["id"].as_u64()?)?;
+                let r = if m["ok"].as_bool() == Some(true) { Ok(m["value"].clone()) } else { Err(BridgeError::Js(text("error"))) };
+                let _ = p.tx.send(r);
+                return None;
+            }
+            "bstate" => {
+                let mut s: PlayerState = serde_json::from_value(m["value"].clone()).ok()?;
+                s.received_at = Instant::now();
+                PageEvent::State(s)
+            }
+            "playing" => PageEvent::Playing(m["value"].as_bool().unwrap_or(false)),
+            "bhealth" => PageEvent::Health(serde_json::from_value(m["missing"].clone()).unwrap_or_default()),
+            "debug" => PageEvent::Debug { event: text("event"), detail: text("detail") },
+            _ => PageEvent::Other(m),
+        })
+    }
+
+    /// ページを移ったら呼ぶ。待っている呼び出しはすべて失敗で返す
+    pub fn reset(&self) {
+        let mut g = self.inner.lock().unwrap();
+        g.ready = false;
+        g.queued.clear();
+        for (_, p) in g.pending.drain() { let _ = p.tx.send(Err(BridgeError::Reset)); }
+    }
+
+    /// 1 秒ごとくらいに呼ぶ。CALL_TIMEOUT より古い呼び出しを打ち切る
+    pub fn expire(&self, now: Instant) {
+        let mut g = self.inner.lock().unwrap();
+        let old: Vec<u64> = g.pending.iter().filter(|(_, p)| now.duration_since(p.at) > CALL_TIMEOUT).map(|(id, _)| *id).collect();
+        for id in old {
+            if let Some(p) = g.pending.remove(&id) { let _ = p.tx.send(Err(BridgeError::Timeout)); }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use futures::executor::block_on;
+    use serde_json::json;
+    use std::sync::Mutex as StdMutex;
+    use std::time::{Duration, Instant};
+
+    fn bridge() -> (Bridge, Arc<StdMutex<Vec<String>>>) {
+        let sent = Arc::new(StdMutex::new(Vec::new()));
+        let s = sent.clone();
+        (Bridge::new(Arc::new(move |js| s.lock().unwrap().push(js))), sent)
+    }
+
+    fn args_of(script: &str) -> (serde_json::Value, serde_json::Value) {
+        // window.__mb && __mb.call(<id>, <method>, <args>)
+        let inner = script.split_once("__mb.call(").unwrap().1.strip_suffix(')').unwrap();
+        let v: serde_json::Value = serde_json::from_str(&format!("[{inner}]")).unwrap();
+        (v[1].clone(), v[2].clone())
+    }
+
+    #[test]
+    fn call_script_escapes() {
+        let s = call_script(7, "a\"b</script>", &json!({"x": "\""}));
+        assert!(s.starts_with("window.__mb && __mb.call(7, "));
+        let (m, a) = args_of(&s);
+        assert_eq!(m, "a\"b</script>");
+        assert_eq!(a, json!({"x": "\""}));
+        assert!(!s.contains("</script>"), "ページの中で script を閉じられないよう < を逃がす");
+    }
+
+    #[test]
+    fn waits_for_ready() {
+        let (b, sent) = bridge();
+        let f = b.call("home", json!({}));
+        assert!(sent.lock().unwrap().is_empty());
+        assert!(b.on_message(r#"{"type":"bready"}"#).is_some());
+        assert_eq!(sent.lock().unwrap().len(), 1);
+        drop(f);
+    }
+
+    #[test]
+    fn bres_ok_resolves() {
+        let (b, _) = bridge();
+        b.on_message(r#"{"type":"bready"}"#);
+        let f = b.call("home", json!({}));
+        assert!(b.on_message(r#"{"type":"bres","id":1,"ok":true,"value":[1]}"#).is_none());
+        assert_eq!(block_on(f).unwrap(), json!([1]));
+    }
+
+    #[test]
+    fn bres_error() {
+        let (b, _) = bridge();
+        b.on_message(r#"{"type":"bready"}"#);
+        let f = b.call("home", json!({}));
+        b.on_message(r#"{"type":"bres","id":1,"ok":false,"error":"x"}"#);
+        assert_eq!(block_on(f), Err(BridgeError::Js("x".into())));
+    }
+
+    #[test]
+    fn unknown_id_and_garbage_ignored() {
+        let (b, _) = bridge();
+        assert!(b.on_message(r#"{"type":"bres","id":99,"ok":true,"value":1}"#).is_none());
+        assert!(b.on_message("not json").is_none());
+        assert!(matches!(b.on_message("{}"), Some(PageEvent::Other(_))));
+    }
+
+    #[test]
+    fn reset_rejects_pending() {
+        let (b, sent) = bridge();
+        b.on_message(r#"{"type":"bready"}"#);
+        let f = b.call("home", json!({}));
+        b.reset();
+        assert_eq!(block_on(f), Err(BridgeError::Reset));
+        // 準備も「まだ」に戻る
+        let _g = b.call("home", json!({}));
+        assert_eq!(sent.lock().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn expire_times_out_old_calls() {
+        let (b, _) = bridge();
+        let f = b.call("home", json!({}));
+        b.expire(Instant::now() + Duration::from_secs(39));
+        let g = b.call("library", json!({}));
+        b.expire(Instant::now() + Duration::from_secs(41));
+        assert_eq!(block_on(f), Err(BridgeError::Timeout));
+        assert_eq!(block_on(g), Err(BridgeError::Timeout));
+    }
+
+    #[test]
+    fn state_tolerates_missing_fields() {
+        let (b, _) = bridge();
+        let Some(PageEvent::State(s)) = b.on_message(r#"{"type":"bstate","value":{"title":"t","contextUri":"c","extra":1}}"#) else { panic!() };
+        assert_eq!(s.title, "t");
+        assert_eq!(s.context_uri, "c");
+        assert!(!s.playing);
+        assert_eq!(s.dur, 0.0);
+    }
+
+    #[test]
+    fn other_events() {
+        let (b, _) = bridge();
+        assert!(matches!(b.on_message(r#"{"type":"playing","value":true}"#), Some(PageEvent::Playing(true))));
+        let Some(PageEvent::Health(m)) = b.on_message(r#"{"type":"bhealth","missing":["a"]}"#) else { panic!() };
+        assert_eq!(m, vec!["a".to_string()]);
+        let Some(PageEvent::Debug { event, detail }) = b.on_message(r#"{"type":"debug","event":"e","detail":"d"}"#) else { panic!() };
+        assert_eq!((event.as_str(), detail.as_str()), ("e", "d"));
+    }
+
+    #[test]
+    fn position_now_caps_at_dur() {
+        let s = PlayerState { playing: true, pos: 1000.0, dur: 1500.0, received_at: Instant::now() - Duration::from_secs(1), ..Default::default() };
+        assert_eq!(s.position_now(), 1500.0);
+        let p = PlayerState { playing: false, pos: 1000.0, dur: 1500.0, received_at: Instant::now() - Duration::from_secs(1), ..Default::default() };
+        assert_eq!(p.position_now(), 1000.0);
+    }
+}
