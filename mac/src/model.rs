@@ -1,0 +1,188 @@
+// 画面で使うデータの形。欄の名前は bridge.js の返事と同じ。欠けた欄・null・型違いは空の値にする（Android の optString と同じ）
+use crate::i18n::{songs, tr};
+use serde_json::{Value, json};
+
+fn s(v: &Value, k: &str) -> String { v[k].as_str().unwrap_or_default().to_string() }
+fn b(v: &Value, k: &str) -> bool { v[k].as_bool().unwrap_or(false) }
+fn list<T>(v: &Value, f: impl Fn(&Value) -> Option<T>) -> Vec<T> {
+    v.as_array().map(|a| a.iter().filter_map(f).collect()).unwrap_or_default()
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Card { pub uri: String, pub title: String, pub subtitle: String, pub image: String, pub round: bool, pub kind: String, pub pinned: bool, pub color: String }
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Shelf { pub title: String, pub items: Vec<Card>, pub feed: bool }
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Track { pub uri: String, pub title: String, pub artist: String, pub image: String, pub dur: u64 }
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Chip { pub id: String, pub label: String, pub sub: Vec<Chip> }
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct HomeFeed { pub greeting: String, pub shortcuts: Vec<Card>, pub shelves: Vec<Shelf>, pub chips: Vec<Chip>, pub shows: Vec<Card>, pub empty_podcasts: bool }
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Page {
+    pub kind: String, pub uri: String, pub title: String, pub subtitle: String, pub image: String,
+    pub round: bool, pub header: bool, pub description: String, pub artist: String, pub artist_uri: String,
+    pub saved: bool, pub tracks: Vec<Track>, pub shelves: Vec<Shelf>, pub date: String,
+}
+
+impl Card {
+    pub fn parse(v: &Value) -> Option<Card> {
+        v.is_object().then(|| Card { uri: s(v, "uri"), title: s(v, "title"), subtitle: s(v, "subtitle"), image: s(v, "image"), round: b(v, "round"), kind: s(v, "kind"), pinned: b(v, "pinned"), color: s(v, "color") })
+    }
+    pub fn parse_list(v: &Value) -> Vec<Card> { list(v, Card::parse) }
+    pub fn to_json(&self) -> Value {
+        json!({"uri": self.uri, "title": self.title, "subtitle": self.subtitle, "image": self.image, "round": self.round, "kind": self.kind, "pinned": self.pinned, "color": self.color})
+    }
+}
+
+impl Shelf {
+    fn parse(v: &Value) -> Option<Shelf> {
+        v.is_object().then(|| Shelf { title: s(v, "title"), items: Card::parse_list(&v["items"]), feed: b(v, "feed") })
+    }
+    fn to_json(&self) -> Value { json!({"title": self.title, "items": self.items.iter().map(Card::to_json).collect::<Vec<_>>(), "feed": self.feed}) }
+}
+
+impl Track {
+    pub fn parse_list(v: &Value) -> Vec<Track> {
+        list(v, |t| t.is_object().then(|| Track { uri: s(t, "uri"), title: s(t, "title"), artist: s(t, "artist"), image: s(t, "image"), dur: t["dur"].as_f64().unwrap_or(0.0).max(0.0) as u64 }))
+    }
+}
+
+impl Chip {
+    fn parse(v: &Value) -> Option<Chip> {
+        v.is_object().then(|| Chip { id: s(v, "id"), label: s(v, "label"), sub: list(&v["sub"], Chip::parse) })
+    }
+    fn to_json(&self) -> Value { json!({"id": self.id, "label": self.label, "sub": self.sub.iter().map(Chip::to_json).collect::<Vec<_>>()}) }
+}
+
+impl HomeFeed {
+    pub fn parse(v: &Value) -> HomeFeed {
+        HomeFeed {
+            greeting: s(v, "greeting"), shortcuts: Card::parse_list(&v["shortcuts"]), shelves: list(&v["sections"], Shelf::parse),
+            chips: list(&v["chips"], Chip::parse), shows: Card::parse_list(&v["shows"]), empty_podcasts: b(v, "emptyPodcasts"),
+        }
+    }
+    pub fn to_json(&self) -> Value {
+        json!({
+            "greeting": self.greeting, "shortcuts": self.shortcuts.iter().map(Card::to_json).collect::<Vec<_>>(),
+            "sections": self.shelves.iter().map(Shelf::to_json).collect::<Vec<_>>(), "chips": self.chips.iter().map(Chip::to_json).collect::<Vec<_>>(),
+            "shows": self.shows.iter().map(Card::to_json).collect::<Vec<_>>(), "emptyPodcasts": self.empty_podcasts,
+        })
+    }
+}
+
+impl Page {
+    pub fn parse(v: &Value) -> Page {
+        Page {
+            kind: s(v, "kind"), uri: s(v, "uri"), title: s(v, "title"), subtitle: s(v, "subtitle"), image: s(v, "image"),
+            round: b(v, "round"), header: b(v, "header"), description: s(v, "description"), artist: s(v, "artist"), artist_uri: s(v, "artistUri"),
+            saved: b(v, "saved"), tracks: Track::parse_list(&v["tracks"]), shelves: list(&v["shelves"], Shelf::parse), date: s(v, "date"),
+        }
+    }
+
+    /// お気に入りの曲（liked の配列）を、ページの形にする
+    pub fn liked(uri: &str, v: &Value) -> Page {
+        let tracks = Track::parse_list(v);
+        Page { kind: "playlist".into(), uri: uri.into(), title: tr("お気に入りの曲", "Liked Songs").into(), subtitle: songs(tracks.len()), saved: true, tracks, ..Page::default() }
+    }
+}
+
+/// カードを押したときに何をするか
+#[derive(Debug, PartialEq)]
+pub enum Route { Profile(String), Page(String), Play(String) }
+
+pub fn route(uri: &str) -> Route {
+    let kind = uri.split(':').nth(1).unwrap_or_default();
+    // spotify:user:<id> だけがプロフィール。spotify:user:<id>:playlist:… や :folder: や :collection はページ
+    if kind == "user" && uri.split(':').count() == 3 { return Route::Profile(uri.into()); }
+    if matches!(kind, "album" | "playlist" | "artist" | "collection" | "user" | "page" | "genre") || uri.contains(":collection") {
+        Route::Page(uri.into())
+    } else {
+        Route::Play(uri.into())
+    }
+}
+
+/// ページを読む bridge.js のメソッドと引数
+pub fn page_method(uri: &str) -> (&'static str, Value) {
+    if uri.contains(":collection") { return ("liked", json!({})); }
+    let method = match uri.split(':').nth(1) { Some("album") => "album", Some("artist") => "artist", Some("page" | "genre") => "genre", _ => "playlist" };
+    (method, json!({"uri": uri}))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn card_tolerates_nulls() {
+        let c = Card::parse(&json!({"uri": "spotify:album:a", "title": null, "round": "x"})).unwrap();
+        assert_eq!(c.uri, "spotify:album:a");
+        assert_eq!(c.title, "");
+        assert!(!c.round);
+        assert_eq!(Card::parse_list(&json!([1, {"uri": "u"}, null])).len(), 1);
+        assert!(Card::parse_list(&json!("x")).is_empty());
+    }
+
+    #[test]
+    fn home_maps_sections() {
+        let h = HomeFeed::parse(&json!({"sections": [{"title": "t", "items": [{"uri": "spotify:album:1"}], "feed": true}], "emptyPodcasts": true, "chips": [{"id": "music", "label": "音楽", "sub": [{"id": "s", "label": "x"}]}]}));
+        assert_eq!(h.shelves[0].items[0].uri, "spotify:album:1");
+        assert!(h.shelves[0].feed);
+        assert!(h.empty_podcasts);
+        assert_eq!(h.chips[0].sub[0].id, "s");
+    }
+
+    #[test]
+    fn page_tolerates_missing() {
+        assert_eq!(Page::parse(&json!({})), Page::default());
+        let p = Page::parse(&json!({"tracks": [{"uri": "spotify:track:1", "dur": 1234.0}, {"dur": -5}], "artistUri": "spotify:artist:a"}));
+        assert_eq!(p.tracks[0].dur, 1234);
+        assert_eq!(p.tracks[1].dur, 0);
+        assert_eq!(p.artist_uri, "spotify:artist:a");
+    }
+
+    #[test]
+    fn route_cases() {
+        assert_eq!(route("spotify:user:abc"), Route::Profile("spotify:user:abc".into()));
+        for u in ["spotify:user:abc:playlist:x", "spotify:album:1", "spotify:playlist:1", "spotify:artist:1", "spotify:page:1", "spotify:genre:1", "spotify:user:u:collection"] {
+            assert_eq!(route(u), Route::Page(u.into()), "{u}");
+        }
+        for u in ["spotify:track:1", "spotify:show:1", "spotify:episode:1"] {
+            assert_eq!(route(u), Route::Play(u.into()), "{u}");
+        }
+    }
+
+    #[test]
+    fn route_folder_is_not_profile() {
+        assert_eq!(route("spotify:user:u:folder:f"), Route::Page("spotify:user:u:folder:f".into()));
+    }
+
+    #[test]
+    fn page_method_by_uri() {
+        assert_eq!(page_method("spotify:user:u:collection"), ("liked", json!({})));
+        assert_eq!(page_method("spotify:collection:tracks"), ("liked", json!({})));
+        assert_eq!(page_method("spotify:album:1"), ("album", json!({"uri": "spotify:album:1"})));
+        assert_eq!(page_method("spotify:artist:1").0, "artist");
+        assert_eq!(page_method("spotify:page:1").0, "genre");
+        assert_eq!(page_method("spotify:genre:1").0, "genre");
+        assert_eq!(page_method("spotify:playlist:1").0, "playlist");
+        assert_eq!(page_method("spotify:user:u:playlist:1").0, "playlist");
+    }
+
+    #[test]
+    fn liked_page_shape() {
+        crate::i18n::set_lang_for_test(true);
+        let p = Page::liked("spotify:collection:tracks", &json!([{"uri": "spotify:track:1"}, {"uri": "spotify:track:2"}]));
+        assert_eq!(p.title, "お気に入りの曲");
+        assert_eq!(p.subtitle, "2曲");
+        assert!(p.saved);
+        assert_eq!(p.kind, "playlist");
+        assert_eq!(p.tracks.len(), 2);
+    }
+}
