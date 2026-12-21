@@ -37,8 +37,8 @@ pub fn drawer(root: &Root, cx: &mut Context<Root>) -> AnyElement {
         .child(div().id("drawer").absolute().top_0().left_0().h_full().w(px(310.)).pt_2().bg(rgb(0x1F1F1F)).text_color(rgb(c.fg))
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(card)
-            .child(item("drawer-recents", "drawer/history", tr("最近", "Recents"), c.fg, |this, _| this.todo("recents"), cx))
-            .child(item("drawer-news", "drawer/news", tr("あなたへのおすすめ新着", "What's new"), c.fg, |this, _| this.todo("news"), cx))
+            .child(item("drawer-recents", "drawer/history", tr("最近", "Recents"), c.fg, |this, cx| this.open_recents(cx), cx))
+            .child(item("drawer-news", "drawer/news", tr("あなたへのおすすめ新着", "What's new"), c.fg, |this, cx| { this.nav.open("app:news"); this.load_news("", cx); }, cx))
             .child(item("drawer-settings", "gear", tr("設定とプライバシー", "Settings and privacy"), c.fg, |this, cx| this.open_settings("", cx), cx)))
         .into_any_element()
 }

@@ -16,6 +16,7 @@ pub struct Log {
 }
 
 impl Log {
+    pub fn offset(&self) -> time::UtcOffset { self.offset }
     pub fn path(&self) -> &std::path::Path { &self.path }
 
     pub fn open(dir: &Path) -> Log {

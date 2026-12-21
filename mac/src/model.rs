@@ -30,6 +30,19 @@ pub struct Page {
     pub saved: bool, pub tracks: Vec<Track>, pub shelves: Vec<Shelf>, pub date: String,
 }
 
+/// 最近再生したもの（at は再生した時刻 ms）
+#[derive(Debug, Clone, PartialEq)]
+pub struct Recent { pub uri: String, pub at: i64, pub title: String, pub artist: String, pub image: String, pub round: bool }
+
+impl Recent {
+    pub fn parse_list(v: &Value) -> Vec<Recent> {
+        list(v, |r| {
+            let uri = s(r, "uri");
+            (!uri.is_empty()).then(|| Recent { uri, at: r["at"].as_i64().unwrap_or(0), title: s(r, "title"), artist: s(r, "artist"), image: s(r, "image"), round: r["round"].as_bool().unwrap_or(false) })
+        })
+    }
+}
+
 /// ログイン中のユーザー
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct User { pub name: String, pub image: String }
@@ -155,6 +168,13 @@ pub fn page_method(uri: &str) -> (&'static str, Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn recent_tolerates_missing() {
+        let v = serde_json::json!([{"uri":"spotify:album:a","at":5,"title":"t"}, {"title":"no uri"}, 3]);
+        assert_eq!(Recent::parse_list(&v), vec![Recent { uri: "spotify:album:a".into(), at: 5, title: "t".into(), artist: "".into(), image: "".into(), round: false }]);
+        assert!(Recent::parse_list(&Value::Null).is_empty());
+    }
 
     #[test]
     fn user_parses() {

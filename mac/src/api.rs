@@ -1,6 +1,6 @@
 // bridge.js のメソッドを、型の付いた形で呼ぶ（Android の Bridge.kt と同じ名前と引数）
 use crate::bridge::{Bridge, BridgeError};
-use crate::model::{User, Card, HomeFeed, Page, page_method};
+use crate::model::{Recent, User, Card, HomeFeed, Page, page_method};
 use serde_json::{Value, json};
 use std::future::Future;
 
@@ -95,3 +95,10 @@ pub fn user(b: &Bridge) -> impl Future<Output = R<Option<User>>> + use<> {
     let f = b.call("user", json!({}));
     async move { Ok(User::parse(&f.await?)) }
 }
+
+/// 「最近」と、覚えておくための元の JSON
+pub fn recents(b: &Bridge) -> impl Future<Output = R<(Vec<Recent>, String)>> + use<> {
+    let f = b.call("recents", json!({}));
+    async move { let v = f.await?; Ok((Recent::parse_list(&v), v.to_string())) }
+}
+pub fn whats_new(b: &Bridge, kind: &str) -> impl Future<Output = R<Vec<Card>>> + use<> { cards(b.call("whatsNew", json!({"type": kind}))) }

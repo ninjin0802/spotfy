@@ -1,6 +1,7 @@
 // spotfy の Mac 版。見えない WKWebView で Spotify Web Player を動かし、画面は gpui で描く
 mod api;
 mod bridge;
+mod days;
 mod debounce;
 mod http;
 mod i18n;
@@ -84,6 +85,10 @@ pub(crate) struct Root {
     pub(crate) bitrate: Option<i64>,
     pub(crate) user: Option<model::User>,
     pub(crate) drawer_open: bool,
+    /// 「最近」（前回の結果を先に出す）と「新着」（種類ごと）
+    pub(crate) recents: Option<Vec<model::Recent>>,
+    pub(crate) news: std::collections::HashMap<&'static str, Vec<Card>>,
+    pub(crate) news_type: &'static str,
     /// クロスフェードをオンに戻したときの秒
     pub(crate) xf_last: u8,
     /// 窓を閉じても再生を続けるか（設定で変えたらすぐ効く）
@@ -154,7 +159,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -440,6 +445,24 @@ impl Root {
         if self.nav.top() != Some(uri.as_str()) { self.nav.open(&uri); }
         if page == "quality" { self.read_bitrate(cx); }
         cx.notify();
+    }
+
+    pub(crate) fn open_recents(&mut self, cx: &mut Context<Self>) {
+        self.nav.open("app:recents");
+        self.run(api::recents(&self.bridge), "recents", cx, |this, (l, raw), _| { let _ = this.store.cache_set("recents", &raw); this.recents = Some(l); });
+        cx.notify();
+    }
+
+    pub(crate) fn load_news(&mut self, kind: &'static str, cx: &mut Context<Self>) {
+        self.news_type = kind;
+        self.run(api::whats_new(&self.bridge, kind), &format!("news:{kind}"), cx, move |this, l, _| { this.news.insert(kind, l); });
+        cx.notify();
+    }
+
+    /// 今日の日付と、Mac の時差（起動したときに読んだもの）
+    pub(crate) fn today(&self) -> (time::Date, time::UtcOffset) {
+        let o = self.log.offset();
+        (time::OffsetDateTime::now_utc().to_offset(o).date(), o)
     }
 
     pub(crate) fn user_name(&self) -> String { self.user.as_ref().map_or(String::new(), |u| u.name.clone()) }
