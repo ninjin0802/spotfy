@@ -2,7 +2,7 @@
 use crate::bridge::{Bridge, BridgeError};
 use crate::lyrics::Lyrics;
 use crate::queue::{QItem, Queue};
-use crate::model::{About, Track, Profile, Recent, User, Card, HomeFeed, Page, page_method};
+use crate::model::{Devices, About, Track, Profile, Recent, User, Card, HomeFeed, Page, page_method};
 use serde_json::{Value, json};
 use std::future::Future;
 
@@ -141,4 +141,14 @@ pub fn unqueue(b: &Bridge, i: &QItem) -> impl Future<Output = R<Value>> + use<> 
 /// item を target の後ろ（after）か前へ
 pub fn reorder(b: &Bridge, i: &QItem, target: &QItem, after: bool) -> impl Future<Output = R<Value>> + use<> {
     act(b, "reorder", json!({"item": item(i), "target": item(target), "after": after}))
+}
+
+pub fn devices(b: &Bridge) -> impl Future<Output = R<Devices>> + use<> {
+    let f = b.call("devices", json!({}));
+    async move { Ok(Devices::parse(&f.await?)) }
+}
+/// 再生をそのデバイスへ移す。移せたら true
+pub fn transfer(b: &Bridge, id: &str) -> impl Future<Output = R<bool>> + use<> {
+    let f = b.call("transfer", json!({"id": id}));
+    async move { Ok(f.await? == Value::Bool(true)) }
 }

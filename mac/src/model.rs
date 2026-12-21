@@ -75,6 +75,29 @@ pub fn listeners_label(n: u64) -> String {
     if n >= 10_000 { format!("{:.1}万人の月間リスナー", n as f64 / 10_000.) } else { format!("{}人の月間リスナー", comma(n)) }
 }
 
+/// Spotify Connect のデバイス
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Device { pub id: String, pub name: String, pub kind: String }
+
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Devices { pub self_id: String, pub active: String, pub list: Vec<Device> }
+
+impl Devices {
+    pub fn parse(v: &Value) -> Devices {
+        let list = list(&v["list"], |d| { let id = s(d, "id"); (!id.is_empty()).then(|| Device { id, name: s(d, "name"), kind: s(d, "type") }) });
+        Devices { self_id: s(v, "self"), active: s(v, "active"), list }
+    }
+}
+
+/// デバイスの種類のアイコン（Android の DevIcons.of と同じ振り分け）
+pub fn device_icon(kind: &str) -> &'static str {
+    let has = |w: &[&str]| w.iter().any(|x| kind.contains(x));
+    if has(&["smartphone", "tablet"]) { "dev/phone" }
+    else if has(&["speaker", "avr", "audio", "stb"]) { "dev/speaker" }
+    else if has(&["tv", "cast", "game"]) { "dev/tv" }
+    else { "dev/computer" }
+}
+
 /// ログイン中のユーザー
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct User { pub name: String, pub image: String }
@@ -231,6 +254,23 @@ mod tests {
         crate::i18n::set_lang_for_test(false);
         assert_eq!(listeners_label(12345), "12,345 monthly listeners");
         assert_eq!(listeners_label(1_234_567), "1,234,567 monthly listeners");
+    }
+
+    #[test]
+    fn device_icon_cases() {
+        assert_eq!(device_icon("smartphone"), "dev/phone");
+        assert_eq!(device_icon("tablet"), "dev/phone");
+        assert_eq!(device_icon("speaker"), "dev/speaker");
+        assert_eq!(device_icon("tv"), "dev/tv");
+        assert_eq!(device_icon("game_console"), "dev/tv");
+        assert_eq!(device_icon(""), "dev/computer");
+    }
+
+    #[test]
+    fn devices_tolerates_missing() {
+        let d = Devices::parse(&serde_json::json!({"self": "me", "list": [{"id": "a", "name": "Pixel", "type": "smartphone"}, {"name": "no id"}, 1]}));
+        assert_eq!(d, Devices { self_id: "me".into(), active: "".into(), list: vec![Device { id: "a".into(), name: "Pixel".into(), kind: "smartphone".into() }] });
+        assert_eq!(Devices::parse(&Value::Null), Devices::default());
     }
 
     #[test]

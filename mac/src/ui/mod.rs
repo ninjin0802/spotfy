@@ -1,3 +1,4 @@
+pub mod devices;
 pub mod drawer;
 pub mod home;
 pub mod input;
@@ -39,6 +40,7 @@ pub fn content(root: &Root, cx: &mut Context<Root>) -> AnyElement {
 /// いまのシートの中身（それぞれの段で作る）
 pub fn sheet_body(root: &Root, sh: &sheet::Sheet, cx: &mut Context<Root>) -> AnyElement {
     if *sh == sheet::Sheet::Queue { return queue::queue_sheet(root, cx); }
+    if *sh == sheet::Sheet::Devices { return devices::devices_sheet(root, cx); }
     if *sh == sheet::Sheet::Timer { return timer::timer_sheet(root, cx); }
     if *sh == sheet::Sheet::EditProfile { return sheet::sheet(Some(crate::i18n::tr("プロフィールを編集", "Edit profile")), profile::edit_sheet(root, cx), root.colors, cx); }
     let body = gpui::div().p_4().child(format!("{sh:?}")).into_any_element();

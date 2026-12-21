@@ -112,6 +112,10 @@ pub(crate) struct Root {
     pub(crate) qdrag: Option<ui::queue::QDrag>,
     /// おやすみタイマー（落とすと止まる）
     timer: sleep::SleepTimer,
+    /// デバイスのシートの中身と、移している途中・移せなかったデバイス
+    pub(crate) devices: Option<model::Devices>,
+    pub(crate) dev_busy: Option<String>,
+    pub(crate) dev_failed: Option<String>,
     timer_task: Option<Task<()>>,
     /// 全画面プレーヤーの下の「アーティストについて」（アーティストの URI ごと）と「次に再生」（曲の URI ごと）
     pub(crate) about: Option<(String, Option<model::About>)>,
@@ -190,7 +194,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), art_pending: Default::default(), lyrics: None, queue_for: String::new(), queue: None, queue_edit: false, qdrag: None, timer: Default::default(), timer_task: None, about: None, next_up: None, lyrics_open: false, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), art_pending: Default::default(), lyrics: None, queue_for: String::new(), queue: None, queue_edit: false, qdrag: None, timer: Default::default(), timer_task: None, devices: None, dev_busy: None, dev_failed: None, about: None, next_up: None, lyrics_open: false, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -427,7 +431,35 @@ impl Root {
 
     pub(crate) fn open_sheet(&mut self, sh: ui::sheet::Sheet, cx: &mut Context<Self>) {
         if sh == ui::sheet::Sheet::Queue { self.queue_edit = false; self.load_queue(cx); }
+        if sh == ui::sheet::Sheet::Devices && self.sheet != Some(sh.clone()) { self.dev_failed = None; self.poll_devices(cx); }
         self.sheet = Some(sh);
+        cx.notify();
+    }
+
+    /// デバイスのシートを開いているあいだ、2 秒ごとに読み直す（閉じたら止まる）
+    fn poll_devices(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| loop {
+            let Ok(f) = this.update(cx, |this, _| (this.sheet == Some(ui::sheet::Sheet::Devices)).then(|| api::devices(&this.bridge))) else { break };
+            let Some(f) = f else { break };
+            if let Ok(d) = f.await { if this.update(cx, |this, cx| { this.devices = Some(d); cx.notify(); }).is_err() { break; } }
+            cx.background_executor().timer(Duration::from_secs(2)).await;
+        }).detach();
+    }
+
+    /// 再生をそのデバイスへ移す。いま鳴っている所なら閉じるだけ。移せたら閉じる
+    pub(crate) fn transfer_to(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.devices.as_ref().is_some_and(|d| d.active == id) { self.sheet = None; cx.notify(); return; }
+        self.dev_busy = Some(id.to_string());
+        self.dev_failed = None;
+        let (u, f) = (id.to_string(), api::transfer(&self.bridge, id));
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let ok = f.await.unwrap_or(false);
+            let _ = this.update(cx, |this, cx| {
+                this.dev_busy = None;
+                if ok { this.sheet = None; } else { this.dev_failed = Some(u); }
+                cx.notify();
+            });
+        }).detach();
         cx.notify();
     }
 
