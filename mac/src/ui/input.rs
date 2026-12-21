@@ -63,6 +63,14 @@ impl TextInput {
     /// 中を空にする（Changed も出す）
     pub fn clear(&mut self, window: &Window, cx: &mut Context<Self>) { self.reset(window, cx); cx.emit(Changed); }
 
+    /// 中を text にして、カーソルを終わりへ（Changed も出す）
+    pub fn set_text(&mut self, text: &str, window: &Window, cx: &mut Context<Self>) {
+        self.reset(window, cx);
+        self.content = text.to_string().into();
+        self.selected_range = text.len()..text.len();
+        cx.emit(Changed);
+    }
+
     fn left(&mut self, _: &Left, window: &mut Window, cx: &mut Context<Self>) {
         if self.selected_range.is_empty() {
             self.move_to(self.previous_boundary(self.cursor_offset()), window, cx);

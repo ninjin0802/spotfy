@@ -89,6 +89,12 @@ pub(crate) struct Root {
     pub(crate) recents: Option<Vec<model::Recent>>,
     pub(crate) news: std::collections::HashMap<&'static str, Vec<Card>>,
     pub(crate) news_type: &'static str,
+    /// プロフィール（自分は ""）、フォローの一覧（"follows:<id>:<true|false>"）、押したフォローの切り替え（uri → オン）
+    pub(crate) profiles: std::collections::HashMap<String, model::Profile>,
+    pub(crate) follows: std::collections::HashMap<String, Vec<Card>>,
+    pub(crate) follow_on: std::collections::HashMap<String, bool>,
+    pub(crate) profile_input: Entity<ui::input::TextInput>,
+    pub(crate) saving: bool,
     /// クロスフェードをオンに戻したときの秒
     pub(crate) xf_last: u8,
     /// 窓を閉じても再生を続けるか（設定で変えたらすぐ効く）
@@ -152,6 +158,8 @@ impl Root {
         window.focus(&focus, cx);
         let search_input = cx.new(|cx| ui::input::TextInput::new(tr("何を聴きたいですか？", "What do you want to listen to?"), cx));
         cx.subscribe(&search_input, |this, input, _: &ui::input::Changed, cx| { let q = input.read(cx).text().trim().to_string(); this.on_query(q, cx); }).detach();
+        let profile_input = cx.new(|cx| ui::input::TextInput::new(tr("名前", "Name"), cx));
+        cx.observe(&profile_input, |_, _, cx| cx.notify()).detach();
         let lib_input = cx.new(|cx| ui::input::TextInput::new(tr("マイライブラリを検索", "Search Your Library"), cx));
         cx.subscribe(&lib_input, |this, input, _: &ui::input::Changed, cx| { this.lib.query = Some(input.read(cx).text().to_string()); cx.notify(); }).detach();
         Root { log, colors, focus, web, bridge, logged_in: None, ready: false, host: String::new(), state, nav: Nav::default(),
@@ -159,7 +167,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -253,7 +261,7 @@ impl Root {
     /// カードを押したとき（Android の open と同じ）
     pub(crate) fn open(&mut self, uri: &str, cx: &mut Context<Self>) {
         match model::route(uri) {
-            Route::Profile(_) => note(&self.log, "ui.todo", "profile"),
+            Route::Profile(u) => self.open_profile(model::profile_id(&u), cx),
             Route::Folder(_) => note(&self.log, "ui.todo", "folder"),
             Route::Page(u) => { self.nav.open(&u); self.page_scroll.set_offset(gpui::Point::default()); self.load_page(&u, cx); }
             Route::Play(u) => self.run(api::play(&self.bridge, &u, None), "play", cx, |_, _, _| {}),
@@ -463,6 +471,61 @@ impl Root {
     pub(crate) fn today(&self) -> (time::Date, time::UtcOffset) {
         let o = self.log.offset();
         (time::OffsetDateTime::now_utc().to_offset(o).date(), o)
+    }
+
+    /// プロフィールを開く（id が "" なら自分）
+    pub(crate) fn open_profile(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.nav.open(&format!("app:profile:{id}"));
+        let key = id.to_string();
+        self.run(api::profile(&self.bridge, (!id.is_empty()).then_some(id)), &format!("profile:{id}"), cx, move |this, p, _| { this.profiles.insert(key, p); });
+        cx.notify();
+    }
+
+    pub(crate) fn open_follows(&mut self, id: &str, followers: bool, cx: &mut Context<Self>) {
+        self.nav.open(&format!("app:follows:{id}:{followers}"));
+        let key = format!("follows:{id}:{followers}");
+        self.run(api::follow_list(&self.bridge, id, followers), &key.clone(), cx, move |this, l, _| { this.follows.insert(key, l); });
+        cx.notify();
+    }
+
+    /// 表示を先に替える。失敗したら戻す
+    pub(crate) fn follow_user(&mut self, uri: &str, on: bool, cx: &mut Context<Self>) {
+        self.follow_on.insert(uri.to_string(), on);
+        let (u, f) = (uri.to_string(), api::follow_user(&self.bridge, uri, on));
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            if let Err(e) = f.await {
+                let _ = this.update(cx, |this, cx| { note(&this.log, "bridge.error", &format!("followUser {e:?}")); this.follow_on.insert(u, !on); cx.notify(); });
+            }
+        }).detach();
+        cx.notify();
+    }
+
+    pub(crate) fn edit_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let name = self.profiles.get("").map_or_else(|| self.user_name(), |p| p.name.clone());
+        self.profile_input.update(cx, |i, cx| i.set_text(&name, window, cx));
+        window.focus(&self.profile_input.focus_handle(cx), cx);
+        self.open_sheet(ui::sheet::Sheet::EditProfile, cx);
+    }
+
+    /// 名前を保存する（30 文字まで）。済んだら自分のプロフィールと名前を読み直す
+    pub(crate) fn save_profile(&mut self, cx: &mut Context<Self>) {
+        let name: String = self.profile_input.read(cx).text().trim().chars().take(30).collect();
+        if name.is_empty() { return; }
+        self.saving = true;
+        let f = api::edit_profile(&self.bridge, Some(&name));
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let ok = matches!(f.await, Ok(serde_json::Value::Bool(true)));
+            let _ = this.update(cx, |this, cx| {
+                this.saving = false;
+                this.toast(if ok { tr("プロフィールを更新しました", "Profile updated") } else { tr("保存できませんでした", "Couldn't save") }, cx);
+                if ok {
+                    this.sheet = None;
+                    this.run(api::profile(&this.bridge, None), "profile:", cx, |this, p, _| { this.profiles.insert(String::new(), p); });
+                    this.run(api::user(&this.bridge), "user", cx, |this, u, _| { if let Some(u) = &u { let _ = this.store.cache_set("user", &u.to_json()); } this.user = u; });
+                }
+            });
+        }).detach();
+        cx.notify();
     }
 
     pub(crate) fn user_name(&self) -> String { self.user.as_ref().map_or(String::new(), |u| u.name.clone()) }

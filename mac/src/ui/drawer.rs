@@ -26,7 +26,7 @@ pub fn drawer(root: &Root, cx: &mut Context<Root>) -> AnyElement {
     let user = root.user.as_ref();
     let card = div().mx_3().my_2().rounded(px(8.)).bg(rgb(0x2A2A2A))
         .child(div().id("drawer-profile").flex().items_center().gap_3().px(px(14.)).py_3().cursor_pointer()
-            .on_click(cx.listener(|this, _, _, cx| { this.drawer_open = false; this.todo("profile"); cx.notify(); }))
+            .on_click(cx.listener(|this, _, _, cx| { this.drawer_open = false; this.open_profile("", cx); }))
             .child(avatar(user, 52.))
             .child(div().flex_col().min_w_0()
                 .child(div().text_size(px(20.)).font_weight(FontWeight::BOLD).truncate().child(user.map_or(String::new(), |u| u.name.clone())))

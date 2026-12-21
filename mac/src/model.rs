@@ -43,6 +43,21 @@ impl Recent {
     }
 }
 
+/// プロフィール（自分かほかの人）
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Profile { pub id: String, pub mine: bool, pub following: bool, pub name: String, pub image: String, pub followers: u32, pub following_count: u32, pub playlists: Vec<Card>, pub artists: Vec<Card> }
+
+impl Profile {
+    pub fn parse(v: &Value) -> Profile {
+        let n = |k: &str| v[k].as_u64().unwrap_or(0) as u32;
+        Profile { id: s(v, "id"), mine: v["mine"].as_bool().unwrap_or(false), following: v["following"].as_bool().unwrap_or(false), name: s(v, "name"), image: s(v, "image"),
+            followers: n("followers"), following_count: n("followingCount"), playlists: Card::parse_list(&v["playlists"]), artists: Card::parse_list(&v["artists"]) }
+    }
+}
+
+/// spotify:user:<id> の id
+pub fn profile_id(uri: &str) -> &str { uri.strip_prefix("spotify:user:").unwrap_or(uri) }
+
 /// ログイン中のユーザー
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct User { pub name: String, pub image: String }
@@ -174,6 +189,21 @@ mod tests {
         let v = serde_json::json!([{"uri":"spotify:album:a","at":5,"title":"t"}, {"title":"no uri"}, 3]);
         assert_eq!(Recent::parse_list(&v), vec![Recent { uri: "spotify:album:a".into(), at: 5, title: "t".into(), artist: "".into(), image: "".into(), round: false }]);
         assert!(Recent::parse_list(&Value::Null).is_empty());
+    }
+
+    #[test]
+    fn profile_tolerates_missing() {
+        let p = Profile::parse(&serde_json::json!({"id":"abc","mine":true,"name":"n","followers":3,"playlists":[{"uri":"spotify:playlist:x","title":"t"}]}));
+        assert_eq!((p.id.as_str(), p.mine, p.following, p.name.as_str(), p.followers, p.following_count), ("abc", true, false, "n", 3, 0));
+        assert_eq!(p.playlists.len(), 1);
+        assert!(p.artists.is_empty());
+        assert_eq!(Profile::parse(&Value::Null), Profile::default());
+    }
+
+    #[test]
+    fn profile_id_from_route() {
+        assert_eq!(profile_id("spotify:user:abc"), "abc");
+        assert_eq!(profile_id("abc"), "abc");
     }
 
     #[test]

@@ -5,7 +5,7 @@ use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px, rgb, rgba};
 
 /// いま出しているシート
 #[derive(Debug, Clone, PartialEq)]
-pub enum Sheet { Devices, Queue, Timer, Create }
+pub enum Sheet { Devices, Queue, Timer, Create, EditProfile }
 
 /// 暗い幕の上に、下寄せの板（幅 480、窓が狭ければ全幅）。上につまみ、あれば題
 pub fn sheet(title: Option<&str>, body: AnyElement, c: Colors, cx: &mut Context<Root>) -> AnyElement {

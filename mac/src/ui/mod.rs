@@ -5,6 +5,7 @@ pub mod library;
 pub mod mini_player;
 pub mod page;
 pub mod player;
+pub mod profile;
 pub mod recents;
 pub mod search;
 pub mod settings;
@@ -18,6 +19,11 @@ use gpui::{AnyElement, Context, prelude::*};
 
 /// 真ん中の画面。全画面プレーヤー → 積んだページ → タブの画面 の順に、上にあるものを出す
 pub fn content(root: &Root, cx: &mut Context<Root>) -> AnyElement {
+    if let Some(id) = root.nav.top().and_then(|u| u.strip_prefix("app:profile:")) { let id = id.to_string(); return profile::profile(root, &id, cx); }
+    if let Some((id, which)) = root.nav.top().and_then(|u| u.strip_prefix("app:follows:")).and_then(|r| r.rsplit_once(':')) {
+        let (id, followers) = (id.to_string(), which == "true");
+        return profile::follows(root, &id, followers, cx);
+    }
     if root.nav.top() == Some("app:recents") { return recents::recents(root, cx); }
     if root.nav.top() == Some("app:news") { return recents::whats_new(root, cx); }
     if let Some(page) = root.nav.top().and_then(|u| u.strip_prefix("app:settings")) { return settings::settings(root, page.trim_start_matches(':'), cx); }
@@ -29,6 +35,7 @@ pub fn content(root: &Root, cx: &mut Context<Root>) -> AnyElement {
 
 /// いまのシートの中身（それぞれの段で作る）
 pub fn sheet_body(root: &Root, sh: &sheet::Sheet, cx: &mut Context<Root>) -> AnyElement {
+    if *sh == sheet::Sheet::EditProfile { return sheet::sheet(Some(crate::i18n::tr("プロフィールを編集", "Edit profile")), profile::edit_sheet(root, cx), root.colors, cx); }
     let body = gpui::div().p_4().child(format!("{sh:?}")).into_any_element();
     sheet::sheet(None, body, root.colors, cx)
 }

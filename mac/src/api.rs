@@ -1,6 +1,6 @@
 // bridge.js のメソッドを、型の付いた形で呼ぶ（Android の Bridge.kt と同じ名前と引数）
 use crate::bridge::{Bridge, BridgeError};
-use crate::model::{Recent, User, Card, HomeFeed, Page, page_method};
+use crate::model::{Profile, Recent, User, Card, HomeFeed, Page, page_method};
 use serde_json::{Value, json};
 use std::future::Future;
 
@@ -102,3 +102,14 @@ pub fn recents(b: &Bridge) -> impl Future<Output = R<(Vec<Recent>, String)>> + u
     async move { let v = f.await?; Ok((Recent::parse_list(&v), v.to_string())) }
 }
 pub fn whats_new(b: &Bridge, kind: &str) -> impl Future<Output = R<Vec<Card>>> + use<> { cards(b.call("whatsNew", json!({"type": kind}))) }
+
+/// id が None なら自分
+pub fn profile(b: &Bridge, id: Option<&str>) -> impl Future<Output = R<Profile>> + use<> {
+    let f = b.call("profile", id.map_or(json!({}), |id| json!({"id": id})));
+    async move { Ok(Profile::parse(&f.await?)) }
+}
+pub fn follow_list(b: &Bridge, id: &str, followers: bool) -> impl Future<Output = R<Vec<Card>>> + use<> {
+    cards(b.call("followList", json!({"id": id, "which": if followers { "followers" } else { "following" }})))
+}
+pub fn follow_user(b: &Bridge, uri: &str, on: bool) -> impl Future<Output = R<Value>> + use<> { act(b, "followUser", json!({"uri": uri, "on": on})) }
+pub fn edit_profile(b: &Bridge, name: Option<&str>) -> impl Future<Output = R<Value>> + use<> { act(b, "editProfile", name.map_or(json!({}), |n| json!({"name": n}))) }
