@@ -32,7 +32,7 @@ pub fn drawer(root: &Root, cx: &mut Context<Root>) -> AnyElement {
                 .child(div().text_size(px(20.)).font_weight(FontWeight::BOLD).truncate().child(user.map_or(String::new(), |u| u.name.clone())))
                 .child(div().text_size(px(13.)).text_color(rgb(c.sub)).child(tr("プロフィールを表示", "View profile")))));
     div().absolute().inset_0()
-        .child(div().id("drawer-scrim").absolute().inset_0().bg(rgba(0x00000099))
+        .child(div().id("drawer-scrim").absolute().inset_0().occlude().bg(rgba(0x00000099))
             .on_click(cx.listener(|this, _, _, cx| { this.drawer_open = false; cx.notify(); })))
         .child(div().id("drawer").absolute().top_0().left_0().h_full().w(px(310.)).pt_2().bg(rgb(0x1F1F1F)).text_color(rgb(c.fg))
             .on_click(|_, _, cx| cx.stop_propagation())

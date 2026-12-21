@@ -2,6 +2,7 @@ pub mod drawer;
 pub mod home;
 pub mod input;
 pub mod library;
+pub mod lyrics;
 pub mod mini_player;
 pub mod page;
 pub mod player;

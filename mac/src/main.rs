@@ -11,6 +11,7 @@ mod model;
 mod nav;
 mod library_view;
 mod log;
+mod lyrics;
 mod page;
 mod seek;
 mod settings;
@@ -99,6 +100,11 @@ pub(crate) struct Root {
     /// ジャケットの色（画像の URL → 色）。読んでいる途中は入れない
     art: std::collections::HashMap<String, u32>,
     art_pending: std::collections::HashSet<String>,
+    /// 歌詞（曲の URI と、読めたもの）。歌詞の全画面を出しているか、全画面で最後に送った行
+    lyrics: Option<(String, Option<lyrics::Lyrics>)>,
+    pub(crate) lyrics_open: bool,
+    pub(crate) lyrics_shown: std::cell::Cell<Option<usize>>,
+    pub(crate) lyrics_scroll: gpui::ScrollHandle,
     /// クロスフェードをオンに戻したときの秒
     pub(crate) xf_last: u8,
     /// 窓を閉じても再生を続けるか（設定で変えたらすぐ効く）
@@ -171,7 +177,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), art_pending: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), art_pending: Default::default(), lyrics: None, lyrics_open: false, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -395,6 +401,7 @@ impl Root {
     pub(crate) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.sheet.take().is_some() { cx.notify(); return; }
         if std::mem::take(&mut self.drawer_open) { cx.notify(); return; }
+        if self.nav.player_open && std::mem::take(&mut self.lyrics_open) { cx.notify(); return; }
         let lib_query = !self.nav.player_open && self.nav.tab == Tab::Library && self.nav.top().is_none() && self.lib.query.take().is_some();
         let page = !self.nav.player_open && self.nav.top().is_some();
         if lib_query || self.nav.back() {
@@ -554,6 +561,24 @@ impl Root {
         }).detach();
     }
 
+    /// いまの曲の歌詞（読めていれば）
+    pub(crate) fn lyrics_for(&self, uri: &str) -> Option<&lyrics::Lyrics> {
+        self.lyrics.as_ref().filter(|(u, _)| u == uri).and_then(|(_, l)| l.as_ref())
+    }
+
+    /// 曲が変わったら歌詞を読み直す（曲のときだけ）
+    fn want_lyrics(&mut self, uri: &str, image: &str, cx: &mut Context<Self>) {
+        // 準備ができるまでは読まない（できたあとの描き直しで読む）
+        if !self.ready || self.lyrics.as_ref().is_some_and(|(u, _)| u == uri) { return; }
+        self.lyrics = Some((uri.to_string(), None));
+        self.lyrics_shown.set(None);
+        if !uri.starts_with("spotify:track:") { return; }
+        let u = uri.to_string();
+        self.run(api::lyrics(&self.bridge, uri, image), "lyrics", cx, move |this, l, _| {
+            if let Some((cur, slot)) = this.lyrics.as_mut() { if *cur == u { *slot = Some(l); } }
+        });
+    }
+
     pub(crate) fn user_name(&self) -> String { self.user.as_ref().map_or(String::new(), |u| u.name.clone()) }
 
     /// WebKit のデータ（Cookie など）を消して、ログインの画面を出す
@@ -577,9 +602,12 @@ fn cached(store: &Store, key: &str) -> Option<serde_json::Value> {
 }
 
 impl Render for Root {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // 前回の曲（起動したとき）も、変わった曲も、ここで色を読み始める（読み終えていれば何もしない）
-        if let Some(image) = self.state.as_ref().map(|s| s.image.clone()) { self.want_art(&image, cx); }
+        if let Some((uri, image)) = self.state.as_ref().map(|s| (s.uri.clone(), s.image.clone())) {
+            self.want_art(&image, cx);
+            if self.nav.player_open { self.want_lyrics(&uri, &image, cx); }
+        }
         // ログインしていないあいだは WebView を窓いっぱいに出し、ログインできたら 1×1 にして隠す
         let web = if web_hidden(self.logged_in, &self.host) {
             div().absolute().top_0().left_0().size(px(1.)).child(self.web.view.clone())
@@ -598,7 +626,7 @@ impl Render for Root {
                 .child(ui::sidebar::sidebar(self, cx))
                 .child(div().flex_1().min_w_0().h_full().child(ui::content(self, cx))))
             .child(ui::mini_player::mini_player(self, cx))
-            .when(self.nav.player_open, |d| d.child(div().absolute().inset_0().child(ui::player::player(self, cx))))
+            .when(self.nav.player_open, |d| d.child(div().absolute().inset_0().child(ui::player::player(self, window.viewport_size().height, cx))))
             .when(self.drawer_open, |d| d.child(ui::drawer::drawer(self, cx)))
             .when_some(self.sheet.clone(), |d, sh| d.child(ui::sheet_body(self, &sh, cx)))
             .when_some(self.toast.as_ref().map(|t| t.text.clone()), |d, t| d.child(ui::sheet::toast(&t)))

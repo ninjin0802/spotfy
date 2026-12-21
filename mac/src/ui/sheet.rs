@@ -9,7 +9,7 @@ pub enum Sheet { Devices, Queue, Timer, Create, EditProfile }
 
 /// 暗い幕の上に、下寄せの板（幅 480、窓が狭ければ全幅）。上につまみ、あれば題
 pub fn sheet(title: Option<&str>, body: AnyElement, c: Colors, cx: &mut Context<Root>) -> AnyElement {
-    div().id("sheet-scrim").absolute().inset_0().bg(rgba(0x00000099)).flex().flex_col().justify_end().items_center()
+    div().id("sheet-scrim").absolute().inset_0().occlude().bg(rgba(0x00000099)).flex().flex_col().justify_end().items_center()
         .on_click(cx.listener(|this, _, _, cx| { this.sheet = None; cx.notify(); }))
         .child(div().id("sheet").w_full().max_w(px(480.)).max_h(gpui::relative(0.92)).rounded_t(px(12.)).bg(rgb(c.surface)).flex().flex_col().pb_4()
             // 板の中を押しても閉じない

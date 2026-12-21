@@ -10,7 +10,8 @@ fn frac(b: Bounds<Pixels>, x: Pixels) -> f32 {
     if w <= 0.0 { 0.0 } else { (f32::from(x - b.origin.x) / w).clamp(0.0, 1.0) }
 }
 
-pub fn player(root: &Root, cx: &mut Context<Root>) -> gpui::AnyElement {
+/// h は窓の高さ。プレーヤーを窓いっぱいに出し、その下に流すと歌詞などが続く
+pub fn player(root: &Root, h: Pixels, cx: &mut Context<Root>) -> gpui::AnyElement {
     let c = root.colors;
     let Some(s) = root.state.as_ref().filter(|s| s.has) else { return div().into_any_element() };
     let shown = root.seek.shown_ms(s);
@@ -18,7 +19,7 @@ pub fn player(root: &Root, cx: &mut Context<Root>) -> gpui::AnyElement {
     let f = if dur > 0 { (shown as f32 / dur as f32).clamp(0.0, 1.0) } else { 0.0 };
     let icon_btn = |id: &'static str, name: &'static str, size: f32, color: u32| div().id(id).size(px(size + 16.)).flex().items_center().justify_center().rounded_full().cursor_pointer().child(icon(name).size(px(size)).text_color(rgb(color)));
     let bounds = root.seek_bounds.clone();
-    div().size_full().flex().flex_col().items_center().px(px(24.)).pt_3().pb_4()
+    let main = div().w_full().h(h).flex_none().flex().flex_col().items_center().px(px(24.)).pt_3().pb_4()
         .bg(linear_gradient(180., linear_color_stop(rgb(root.art_of(&s.image)), 0.), linear_color_stop(rgb(c.bg), 0.85)))
         .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
             if this.seek.dragging.is_some() && e.pressed_button == Some(MouseButton::Left) { this.seek.dragging = Some(frac(this.seek_bounds.get(), e.position.x)); cx.notify(); }
@@ -66,6 +67,12 @@ pub fn player(root: &Root, cx: &mut Context<Root>) -> gpui::AnyElement {
                 .when(!s.device.is_empty(), |d| d.child(div().text_size(px(12.)).text_color(rgb(c.accent)).child(s.device.clone())))
                 .child(div().flex_1())
                 .child(icon_btn("pl-share", "share", 20., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.share(cx))))
-                .child(icon_btn("pl-queue", "queue", 20., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_sheet(crate::ui::sheet::Sheet::Queue, cx))))))
+                .child(icon_btn("pl-queue", "queue", 20., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_sheet(crate::ui::sheet::Sheet::Queue, cx))))));
+    let extras = div().w_full().max_w(px(560.)).px_4().pb(px(48.)).flex().flex_col().gap_4()
+        .children(crate::ui::lyrics::card(root, s, cx));
+    // 重ねた画面なので、下の画面に押したことを届けない
+    div().size_full().relative().bg(rgb(c.bg)).occlude()
+        .child(div().id("pl-scroll").size_full().overflow_y_scroll().flex().flex_col().items_center().child(main).child(extras))
+        .when(root.lyrics_open, |d| d.child(crate::ui::lyrics::full(root, s, cx)))
         .into_any_element()
 }

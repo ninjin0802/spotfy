@@ -1,5 +1,6 @@
 // bridge.js のメソッドを、型の付いた形で呼ぶ（Android の Bridge.kt と同じ名前と引数）
 use crate::bridge::{Bridge, BridgeError};
+use crate::lyrics::Lyrics;
 use crate::model::{Profile, Recent, User, Card, HomeFeed, Page, page_method};
 use serde_json::{Value, json};
 use std::future::Future;
@@ -113,3 +114,8 @@ pub fn follow_list(b: &Bridge, id: &str, followers: bool) -> impl Future<Output 
 }
 pub fn follow_user(b: &Bridge, uri: &str, on: bool) -> impl Future<Output = R<Value>> + use<> { act(b, "followUser", json!({"uri": uri, "on": on})) }
 pub fn edit_profile(b: &Bridge, name: Option<&str>) -> impl Future<Output = R<Value>> + use<> { act(b, "editProfile", name.map_or(json!({}), |n| json!({"name": n}))) }
+
+pub fn lyrics(b: &Bridge, uri: &str, image: &str) -> impl Future<Output = R<Lyrics>> + use<> {
+    let f = b.call("lyrics", json!({"uri": uri, "image": image}));
+    async move { Ok(Lyrics::parse(&f.await?)) }
+}
