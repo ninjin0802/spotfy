@@ -1,6 +1,7 @@
 // bridge.js のメソッドを、型の付いた形で呼ぶ（Android の Bridge.kt と同じ名前と引数）
 use crate::bridge::{Bridge, BridgeError};
 use crate::lyrics::Lyrics;
+use crate::queue::{QItem, Queue};
 use crate::model::{About, Track, Profile, Recent, User, Card, HomeFeed, Page, page_method};
 use serde_json::{Value, json};
 use std::future::Future;
@@ -128,4 +129,16 @@ pub fn about(b: &Bridge, uri: &str) -> impl Future<Output = R<About>> + use<> {
 pub fn next_up(b: &Bridge) -> impl Future<Output = R<Option<Track>>> + use<> {
     let f = b.call("nextUp", json!({}));
     async move { let v = f.await?; Ok(Track::parse_list(&Value::Array(vec![v])).into_iter().next()) }
+}
+
+pub fn queue_list(b: &Bridge) -> impl Future<Output = R<Queue>> + use<> {
+    let f = b.call("queueList", json!({}));
+    async move { Ok(Queue::parse(&f.await?)) }
+}
+fn item(i: &QItem) -> Value { json!({"uri": i.uri, "uid": i.uid}) }
+pub fn skip_to(b: &Bridge, i: &QItem) -> impl Future<Output = R<Value>> + use<> { act(b, "skipTo", item(i)) }
+pub fn unqueue(b: &Bridge, i: &QItem) -> impl Future<Output = R<Value>> + use<> { act(b, "unqueue", item(i)) }
+/// item を target の後ろ（after）か前へ
+pub fn reorder(b: &Bridge, i: &QItem, target: &QItem, after: bool) -> impl Future<Output = R<Value>> + use<> {
+    act(b, "reorder", json!({"item": item(i), "target": item(target), "after": after}))
 }

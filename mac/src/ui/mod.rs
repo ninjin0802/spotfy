@@ -7,6 +7,7 @@ pub mod mini_player;
 pub mod page;
 pub mod player;
 pub mod profile;
+pub mod queue;
 pub mod recents;
 pub mod search;
 pub mod settings;
@@ -36,6 +37,7 @@ pub fn content(root: &Root, cx: &mut Context<Root>) -> AnyElement {
 
 /// いまのシートの中身（それぞれの段で作る）
 pub fn sheet_body(root: &Root, sh: &sheet::Sheet, cx: &mut Context<Root>) -> AnyElement {
+    if *sh == sheet::Sheet::Queue { return queue::queue_sheet(root, cx); }
     if *sh == sheet::Sheet::EditProfile { return sheet::sheet(Some(crate::i18n::tr("プロフィールを編集", "Edit profile")), profile::edit_sheet(root, cx), root.colors, cx); }
     let body = gpui::div().p_4().child(format!("{sh:?}")).into_any_element();
     sheet::sheet(None, body, root.colors, cx)

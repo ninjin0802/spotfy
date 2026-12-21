@@ -9,6 +9,7 @@ mod i18n;
 mod icons;
 mod model;
 mod nav;
+mod queue;
 mod library_view;
 mod log;
 mod lyrics;
@@ -103,6 +104,11 @@ pub(crate) struct Root {
     /// 歌詞（曲の URI と、読めたもの）。歌詞の全画面を出しているか、全画面で最後に送った行
     lyrics: Option<(String, Option<lyrics::Lyrics>)>,
     pub(crate) lyrics_open: bool,
+    /// キュー（読んだときの曲の URI と中身）、編集中か、つかんでいる行
+    queue_for: String,
+    pub(crate) queue: Option<queue::Queue>,
+    pub(crate) queue_edit: bool,
+    pub(crate) qdrag: Option<ui::queue::QDrag>,
     /// 全画面プレーヤーの下の「アーティストについて」（アーティストの URI ごと）と「次に再生」（曲の URI ごと）
     pub(crate) about: Option<(String, Option<model::About>)>,
     pub(crate) next_up: Option<(String, Option<model::Track>)>,
@@ -180,7 +186,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), art_pending: Default::default(), lyrics: None, about: None, next_up: None, lyrics_open: false, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), art_pending: Default::default(), lyrics: None, queue_for: String::new(), queue: None, queue_edit: false, qdrag: None, about: None, next_up: None, lyrics_open: false, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -415,7 +421,55 @@ impl Root {
         }
     }
 
-    pub(crate) fn open_sheet(&mut self, sh: ui::sheet::Sheet, cx: &mut Context<Self>) { self.sheet = Some(sh); cx.notify(); }
+    pub(crate) fn open_sheet(&mut self, sh: ui::sheet::Sheet, cx: &mut Context<Self>) {
+        if sh == ui::sheet::Sheet::Queue { self.queue_edit = false; self.load_queue(cx); }
+        self.sheet = Some(sh);
+        cx.notify();
+    }
+
+    fn load_queue(&mut self, cx: &mut Context<Self>) {
+        self.queue_for = self.state.as_ref().map(|s| s.uri.clone()).unwrap_or_default();
+        self.run(api::queue_list(&self.bridge), "queueList", cx, |this, q, _| this.queue = Some(q));
+    }
+
+    /// 操作の 300 ms 後に読み直す（Web Player に反映されるのを待つ）
+    fn reload_queue_soon(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            cx.background_executor().timer(Duration::from_millis(300)).await;
+            let _ = this.update(cx, |this, cx| this.load_queue(cx));
+        }).detach();
+    }
+
+    pub(crate) fn queue_skip(&mut self, i: &queue::QItem, cx: &mut Context<Self>) {
+        self.run(api::skip_to(&self.bridge, i), "skipTo", cx, |_, _, _| {});
+        self.reload_queue_soon(cx);
+    }
+
+    pub(crate) fn queue_remove(&mut self, i: &queue::QItem, cx: &mut Context<Self>) {
+        if let Some(q) = self.queue.as_mut() { q.queued.retain(|x| x != i); q.next.retain(|x| x != i); }
+        self.run(api::unqueue(&self.bridge, i), "unqueue", cx, |_, _, _| {});
+        self.reload_queue_soon(cx);
+        cx.notify();
+    }
+
+    /// つかんだ行を放す。動いていれば並びを先に替え、橋に送る
+    pub(crate) fn queue_drop(&mut self, cx: &mut Context<Self>) {
+        let Some(d) = self.qdrag.take() else { return };
+        cx.notify();
+        let Some(q) = self.queue.as_mut() else { return };
+        let list = if d.section == 0 { &mut q.queued } else { &mut q.next };
+        if d.from >= list.len() { return; }
+        let to = queue::drop_index(d.from, d.dy, ui::queue::ROW_H, list.len());
+        let x = list.remove(d.from);
+        list.insert(to, x);
+        if let Some((item, target, after)) = queue::reorder_args(list, to, d.from) {
+            self.run(api::reorder(&self.bridge, &item, &target, after), "reorder", cx, |_, _, _| {});
+            self.reload_queue_soon(cx);
+        }
+    }
+
+    /// shortcut: おやすみタイマーは段階 3 の Task 10 で作る。それまでは無し
+    pub(crate) fn timer_minutes_left(&self) -> Option<u64> { None }
 
     /// 下に少しのあいだお知らせを出す
     pub(crate) fn toast(&mut self, text: &str, cx: &mut Context<Self>) {
@@ -640,6 +694,8 @@ impl Render for Root {
         if let Some((uri, image)) = self.state.as_ref().map(|s| (s.uri.clone(), s.image.clone())) {
             self.want_art(&image, cx);
             if self.nav.player_open { self.want_lyrics(&uri, &image, cx); self.want_extras(cx); }
+            // キューを開いているあいだに曲が変わったら読み直す
+            if self.sheet == Some(ui::sheet::Sheet::Queue) && self.queue_for != uri { self.load_queue(cx); }
         }
         // ログインしていないあいだは WebView を窓いっぱいに出し、ログインできたら 1×1 にして隠す
         let web = if web_hidden(self.logged_in, &self.host) {
