@@ -92,6 +92,25 @@ impl Page {
     }
 }
 
+/// 開いたページを 40 件まで覚えておき、もう一度開いたときにすぐ出す（使ったものほど残る）
+#[derive(Default)]
+pub struct PageCache { pages: Vec<Page> }
+
+impl PageCache {
+    pub const MAX: usize = 40;
+    pub fn get(&mut self, uri: &str) -> Option<Page> {
+        let i = self.pages.iter().position(|p| p.uri == uri)?;
+        let p = self.pages.remove(i);
+        self.pages.push(p.clone());
+        Some(p)
+    }
+    pub fn put(&mut self, p: Page) {
+        self.pages.retain(|x| x.uri != p.uri);
+        self.pages.push(p);
+        if self.pages.len() > Self::MAX { self.pages.remove(0); }
+    }
+}
+
 /// カードを押したときに何をするか
 #[derive(Debug, PartialEq)]
 pub enum Route { Profile(String), Page(String), Play(String) }
@@ -173,6 +192,25 @@ mod tests {
         assert_eq!(page_method("spotify:genre:1").0, "genre");
         assert_eq!(page_method("spotify:playlist:1").0, "playlist");
         assert_eq!(page_method("spotify:user:u:playlist:1").0, "playlist");
+    }
+
+    #[test]
+    fn cache_roundtrip() {
+        let h = HomeFeed::parse(&json!({"greeting": "g", "shortcuts": [{"uri": "a", "round": true}], "sections": [{"title": "t", "items": [{"uri": "b", "color": "#fff"}], "feed": true}], "chips": [{"id": "c", "label": "l", "sub": [{"id": "d", "label": "m"}]}], "shows": [{"uri": "e"}], "emptyPodcasts": true}));
+        assert_eq!(HomeFeed::parse(&h.to_json()), h);
+    }
+
+    #[test]
+    fn page_cache_evicts_oldest() {
+        let mut c = PageCache::default();
+        let page = |i: usize| Page { uri: format!("u{i}"), ..Page::default() };
+        for i in 0..40 { c.put(page(i)); }
+        assert!(c.get("u0").is_some());
+        c.put(page(40));
+        assert!(c.get("u0").is_some(), "使ったものは残る");
+        assert!(c.get("u1").is_none(), "いちばん古いものが消える");
+        c.put(Page { title: "new".into(), ..page(5) });
+        assert_eq!(c.get("u5").unwrap().title, "new");
     }
 
     #[test]

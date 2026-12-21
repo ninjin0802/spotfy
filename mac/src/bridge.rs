@@ -30,7 +30,7 @@ pub enum PageEvent {
 }
 
 /// bridge.js の snapshot()。Spotify の更新で欄が欠けても、初めの値で埋める
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PlayerState {
     pub has: bool,
@@ -67,6 +67,11 @@ impl Default for PlayerState {
 }
 
 impl PlayerState {
+    /// 次の起動ですぐ出すために覚える形。一時停止として書く（Android と同じ）
+    pub fn cache_json(&self) -> String {
+        serde_json::to_string(&PlayerState { playing: false, ..self.clone() }).unwrap_or_default()
+    }
+
     /// いまの位置（ms）。再生中なら受け取ってから経った分を足す
     pub fn position_now(&self) -> f64 {
         if !self.playing {
@@ -77,7 +82,7 @@ impl PlayerState {
 }
 
 /// 欄ごとに読み、null や型の合わない欄は捨てて初めの値にする（1 つの欄のせいで知らせ全体を捨てない）
-fn lenient_state(v: &Value) -> PlayerState {
+pub fn lenient_state(v: &Value) -> PlayerState {
     let ok: serde_json::Map<String, Value> = v.as_object().into_iter().flatten()
         .filter(|(k, v)| serde_json::from_value::<PlayerState>(serde_json::json!({ k.as_str(): v })).is_ok())
         .map(|(k, v)| (k.clone(), v.clone()))
@@ -283,6 +288,16 @@ mod tests {
         let sent = sent.lock().unwrap();
         assert_eq!(sent.len(), 1);
         assert_eq!(args_of(&sent[0]).0, json!("prev"));
+    }
+
+    #[test]
+    fn player_cache_is_paused() {
+        let (b, _) = bridge();
+        let Some(PageEvent::State(s)) = b.on_message(r#"{"type":"bstate","value":{"has":true,"title":"t","playing":true,"contextUri":"c"}}"#) else { panic!() };
+        let back = lenient_state(&serde_json::from_str(&s.cache_json()).unwrap());
+        assert!(!back.playing);
+        assert_eq!(back.title, "t");
+        assert_eq!(back.context_uri, "c");
     }
 
     #[test]

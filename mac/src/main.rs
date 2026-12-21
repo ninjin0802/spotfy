@@ -49,11 +49,12 @@ struct Root {
     ready: bool,
     host: String,
     state: Option<PlayerState>,
+    store: Store,
     _tasks: Vec<Task<()>>,
 }
 
 impl Root {
-    fn new(store: &Store, log: Arc<Log>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(store: Store, log: Arc<Log>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let (ipc_tx, mut ipc_rx) = mpsc::unbounded::<String>();
         let mut scripts = vec![page::init_script(&store.settings_json(), &computer_name())];
         if std::env::var("SPOTFY_PROBE").as_deref() == Ok("1") {
@@ -93,9 +94,11 @@ impl Root {
             cx.hide();
             false
         });
+        // 前回の曲を一時停止のまま先に出す
+        let state = store.cache_get("player").and_then(|j| serde_json::from_str(&j).ok()).map(|v| bridge::lenient_state(&v)).filter(|s| s.has);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        Root { log, colors, focus, web, bridge, logged_in: None, ready: false, host: String::new(), state: None, _tasks: vec![ipc, evals, tick] }
+        Root { log, colors, focus, web, bridge, logged_in: None, ready: false, host: String::new(), state, store, _tasks: vec![ipc, evals, tick] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -114,7 +117,12 @@ impl Root {
         }
         match self.bridge.on_message(msg) {
             Some(PageEvent::Ready) => { self.ready = true; note(&self.log, "bridge.ready", ""); cx.notify(); }
-            Some(PageEvent::State(s)) => { self.state = Some(s); cx.notify(); }
+            Some(PageEvent::State(s)) => {
+                // 次の起動ですぐ出せるよう、曲が変わったときだけ覚える（一時停止として）
+                if s.has && self.state.as_ref().is_none_or(|o| o.uri != s.uri) { let _ = self.store.cache_set("player", &s.cache_json()); }
+                self.state = Some(s);
+                cx.notify();
+            }
             Some(PageEvent::Health(m)) => note(&self.log, "bridge.health", &if m.is_empty() { "ok".into() } else { m.join(", ") }),
             Some(PageEvent::Debug { event, detail }) => note(&self.log, &event, &detail),
             _ => {}
@@ -242,7 +250,7 @@ fn main() {
                 titlebar: Some(TitlebarOptions { title: Some("spotfy".into()), ..Default::default() }),
                 ..Default::default()
             },
-            move |window, cx| cx.new(|cx| Root::new(&store, log, window, cx)),
+            move |window, cx| cx.new(|cx| Root::new(store, log, window, cx)),
         )
         .detach_and_log_err(cx);
         cx.activate(true);
