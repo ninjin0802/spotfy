@@ -22,6 +22,13 @@ An unofficial Spotify player for Android and Mac. Works with a free account.
 
 <br>
 
+### Built in Rust for the Mac, with a third of the memory
+
+The Mac app is a native app written in **Rust**. Instead of bundling all of Chromium like the official app, it plays through the WebKit that ships with macOS.
+On the same Mac it uses **about 270 MB, against about 820 MB for the official app: roughly 67% less**.<sup>1</sup>
+
+<img src="docs/readme/memory.en.svg" width="100%" alt="Memory use on the Mac: about 270 MB for spotfy, about 820 MB for the official app">
+
 ### Ads without the wait
 Ads are muted and played to the end at 16× speed, so a 30-second ad takes about 2–3 seconds. You can turn this off in Settings.
 
@@ -29,8 +36,7 @@ Ads are muted and played to the end at 16× speed, so a 30-second ad takes about
 Gapless playback and a 1–12 second crossfade. Close the window and the music keeps going.
 
 ### Real app screens
-Not a web page in a frame: Jetpack Compose draws the Android app, and Rust draws the Mac app.
-The Mac app uses about 260 MB of memory. The official app measured about 820 MB on the same Mac.<sup>1</sup>
+Not a web page in a frame: every screen is drawn from scratch, with Jetpack Compose on Android and Rust on the Mac.
 
 ### Two looks
 **Classic**, in the style of Spotify, and **Glass**, in the style of Apple Music, with 9 accent colors.
@@ -38,7 +44,7 @@ The Mac app uses about 260 MB of memory. The official app measured about 820 MB 
 ### Your music and password stay with Spotify
 You sign in on Spotify's own page. The app talks to Spotify directly, with no server in between.
 
-<sub>1. Measured in December 2026 on macOS 27 with Home open. Varies with use.</sub>
+<sub>1. Measured in December 2026 on macOS 27 with Home open in both apps, including their background processes. Varies with use; spotfy can reach about 300 MB while you use it.</sub>
 
 <br>
 
