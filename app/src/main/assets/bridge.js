@@ -1142,12 +1142,14 @@
       });
     }).catch(fail);
   }
-  // 次に読み込む曲。曲の終わりの行き先が中身の無い広告の枠（noManifest）のことがあり、Web Player はその枠を飛ばして次の曲へ進む。
-  // 枠の先は決まっていない（枠のあとで並びを取り直す）ので、そのときは「次へ」ボタンの行き先（次の曲）を読む
+  // 次に読み込む曲。曲の終わりの行き先が広告のことがある（中身の無い枠 noManifest なら、Web Player が飛ばして次の曲へ進む）。
+  // 広告の先は決まっていない（広告のあとで並びを取り直す）ので、そのときは「次へ」ボタンの行き先（次の曲）を読む。
+  // 読まずに任せると、広告と次の曲の読み込みのあいだ無音になる
   function seamPeekNext(list) {
     var opts = { reason: 'trackdone', listConstants: {} };
     return Promise.resolve(list.peekNext(opts)).then(function (next) {
-      if (!next || !next.isAd || !next.noManifest) return next;
+      if (!next || !next.isAd) return next;
+      pageDebug('seamless.preload', 'over-ad noManifest=' + !!next.noManifest);
       var cur = list._currentState, skip = cur && cur.transitions && cur.transitions.skip_next;
       return skip ? list._transitionTo(opts, skip, true) : next;
     });

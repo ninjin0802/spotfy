@@ -23,7 +23,7 @@ const VOLUME = 0.8;
 //   skipAt: Web Player が次の曲へ進んでからこの ms 後に、利用者が「次へ」を押す
 //   adBefore: { index, secs }：Web Player が index の曲へ進む前に、この長さの広告を流す（並びには出てこない。曲の終わりに差し込まれる）
 //   playWhenReady: true なら、1 台目は鳴らせるようになるまで止まったまま待つ
-//   adPeek: true なら、広告の前の曲で次を尋ねると、広告が返る（2 台目で重ねられない）
+//   adPeek: 'skip'・'stuck' なら、広告の前の曲で次を尋ねると、曲ではなく広告が返る。'skip' は「次へ」の行き先から次の曲が分かり、'stuck' は分からない（2 台目で重ねられない）
 //   adblock: false なら、設定の「広告の処理」をオフにする
 //   setupMs: 2 台目の再生器を組み立てる処理（再生要素・MediaSource を作って鍵の仕組みに付ける）の重さ。終わるとすぐ鍵の要求を作る
 //   genMs: 鍵の要求を作る処理の重さ（端末が忙しいと 0.4 秒を超える）
@@ -187,7 +187,8 @@ function run(opts = {}) {
   });
   const loadedList = {
     peekNext: () => Promise.resolve(W.adPeek && W.adBefore && W.adBefore.index === index + 1 && !adDone ? { uri: 'spotify:ad:' + (index + 1), isAd: true, playable: true } : tracks[index + 1] ? { uri: tracks[index + 1].uri, fileId: 'f' + (index + 1), isAd: false, playable: true, secs: tracks[index + 1].secs } : null),
-    _currentState: {},
+    get _currentState() { return W.adPeek === 'stuck' ? { transitions: {} } : { transitions: { skip_next: { to: index + 1 } } }; },
+    _transitionTo: (opts, t) => Promise.resolve({ uri: tracks[t.to].uri, fileId: 'f' + t.to, isAd: false, playable: true, secs: tracks[t.to].secs }),
   };
   const services = {
     PlayerAPI: {
@@ -249,7 +250,7 @@ function run(opts = {}) {
     const heard = [...elements].map((el) => ({ el, level: el.level() })).filter((x) => x.level > 0);
     const top = heard.sort((a, b) => b.level - a.level)[0];
     samples.push({
-      t: now, paused, ad: adFor >= 0, total: heard.reduce((s, x) => s + x.level, 0),
+      t: now, paused, mainTrack: main.track, ad: adFor >= 0, total: heard.reduce((s, x) => s + x.level, 0),
       track: top && top.el.track, pos: top && top.el._t, levels: new Map(heard.map((x) => [x.el, x.level])),
     });
   };
@@ -422,15 +423,30 @@ await test('ギャップレス：曲の終わりにページが 100ms 固まっ�
 
 // クロスフェードがオンなら、広告と重ねられなかったときも、前の曲は小さくなって終わり、次の曲は小さい音から始まる
 function assertFades(s, from, to) {
-  const a = s.samples.filter((x) => x.track === from), b = s.samples.filter((x) => x.track === to && x.total > 0);
-  assert(a[a.length - 1].total <= VOLUME * 0.1, `${from} が ${a[a.length - 1].total.toFixed(2)} の大きさのまま終わった`);
-  const start = b.filter((x) => x.t - b[0].t < 300), loud = Math.max(...start.map((x) => x.total));
-  assert(loud <= VOLUME * 0.3, `${to} の始まりの 0.3 秒に ${loud.toFixed(2)} の大きさで鳴った（${at(s, b[0].t)}）`);
-  assert(b.some((x) => x.total >= VOLUME * 0.95), `${to} が元の大きさまで上がらない`);
+  const level = (x, uri) => Math.max(0, ...[...x.levels].filter(([el]) => (el.name === 'main' ? x.mainTrack : el.track) === uri).map(([, v]) => v));
+  const a = s.samples.map((x) => level(x, from)), b = s.samples.map((x) => level(x, to));
+  const end = a.findLastIndex((v) => v > 0), start = b.findIndex((v) => v > 0);
+  assert(a[end] <= VOLUME * 0.1, `${from} が ${a[end].toFixed(2)} の大きさのまま終わった`);
+  const loud = Math.max(...b.slice(start, start + 300 / TICK));
+  assert(loud <= VOLUME * 0.3, `${to} の始まりの 0.3 秒に ${loud.toFixed(2)} の大きさで鳴った（${at(s, s.samples[start].t)}）`);
+  assert(b.some((v) => v >= VOLUME * 0.95), `${to} が元の大きさまで上がらない`);
+  return (end - start) * TICK / 1000; // 重なった秒数
 }
+for (const xf of [3, 9, 12]) await test(`クロスフェード：次の行き先が本物の広告でも、次の曲を先読みして、設定の ${xf} 秒だけ無音なしで重ねる`, async () => {
+  const s = run({ xf, adBefore: { index: 1, secs: 30 }, adPeek: 'skip' });
+  await s.until(() => s.index === 1 && !s.onAd && s.main._t > 25, 120);
+  assertJoined(s, 1); assertNoGap(s); assertNoClick(s); assertContinuous(s);
+  const lap = assertFades(s, 'spotify:track:A', 'spotify:track:B');
+  assert(Math.abs(lap - xf) < 0.3, `重なったのが ${lap.toFixed(2)} 秒（設定は ${xf} 秒）`);
+});
+await test('ギャップレス：次の行き先が本物の広告でも、次の曲を先読みして、無音なしでつなぐ', async () => {
+  const s = run({ xf: 0, adBefore: { index: 1, secs: 30 }, adPeek: 'skip' });
+  await s.until(() => s.index === 1 && !s.onAd && s.main._t > 25, 120);
+  assertJoined(s, 1); assertNoGap(s); assertNoClick(s); assertContinuous(s);
+});
 // 読み込みにかかる時間によって、見張り（0.1 秒ごと）が来る前に鳴り始めるので、ずらして確かめる
 for (const mainLoadMs of [700, 730, 760, 790]) await test(`クロスフェード：広告と重ねられなくても、前の曲はフェードアウト、次の曲はフェードインする（読み込み ${mainLoadMs}ms）`, async () => {
-  const s = run({ adBefore: { index: 1, secs: 30 }, adPeek: true, playWhenReady: true, mainLoadMs });
+  const s = run({ adBefore: { index: 1, secs: 30 }, adPeek: 'stuck', playWhenReady: true, mainLoadMs });
   await s.until(() => s.index === 1 && !s.onAd && s.main._t > 12, 120);
   assertFades(s, 'spotify:track:A', 'spotify:track:B');
 });
