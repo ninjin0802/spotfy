@@ -10,34 +10,43 @@ fn frac(b: Bounds<Pixels>, x: Pixels) -> f32 {
     if w <= 0.0 { 0.0 } else { (f32::from(x - b.origin.x) / w).clamp(0.0, 1.0) }
 }
 
-/// h は窓の高さ。プレーヤーを窓いっぱいに出し、その下に流すと歌詞などが続く
-pub fn player(root: &Root, h: Pixels, cx: &mut Context<Root>) -> gpui::AnyElement {
-    let c = root.colors;
-    let Some(s) = root.state.as_ref().filter(|s| s.has) else { return div().into_any_element() };
-    let shown = root.seek.shown_ms(s);
-    let dur = s.dur.max(0.0) as u64;
-    let f = if dur > 0 { (shown as f32 / dur as f32).clamp(0.0, 1.0) } else { 0.0 };
-    let icon_btn = |id: &'static str, name: &'static str, size: f32, color: u32| div().id(id).size(px(size + 16.)).flex().items_center().justify_center().rounded_full().cursor_pointer().child(icon(name).size(px(size)).text_color(rgb(color)));
-    let bounds = root.seek_bounds.clone();
-    let main = div().w_full().h(h).flex_none().flex().flex_col().items_center().px(px(24.)).pt_3().pb_4()
-        .bg(linear_gradient(180., linear_color_stop(rgb(root.art_of(&s.image)), 0.), linear_color_stop(rgb(c.bg), 0.85)))
-        .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+/// シークの線をつかんだまま動かした・離したを受ける（プレーヤー全体に付ける）
+pub fn seek_area(d: gpui::Div, cx: &mut Context<Root>) -> gpui::Div {
+    d.on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
             if this.seek.dragging.is_some() && e.pressed_button == Some(MouseButton::Left) { this.seek.dragging = Some(frac(this.seek_bounds.get(), e.position.x)); cx.notify(); }
         }))
         .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.seek_release(cx)))
         // 窓の外で離したときも、つまみを放す
         .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.seek_release(cx)))
+}
+
+/// シークの線の置き場（高さ h）。押した所から始める
+pub fn seek_track(root: &Root, h: f32, cx: &mut Context<Root>) -> gpui::Stateful<gpui::Div> {
+    let bounds = root.seek_bounds.clone();
+    div().id("pl-seek").h(px(h)).flex_none().flex().items_center().cursor_pointer().relative()
+        .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, cx| { this.seek.dragging = Some(frac(this.seek_bounds.get(), e.position.x)); cx.notify(); }))
+        .child(canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {}).absolute().size_full())
+}
+
+/// size は窓の大きさ。プレーヤーを窓いっぱいに出し、その下に流すと歌詞などが続く
+pub fn player(root: &Root, size: gpui::Size<Pixels>, cx: &mut Context<Root>) -> gpui::AnyElement {
+    // Glass のプレーヤーは、Mac がライトでも暗い
+    let c = if root.colors.glass { crate::theme::glass(false) } else { root.colors };
+    let h = size.height;
+    let Some(s) = root.state.as_ref().filter(|s| s.has) else { return div().into_any_element() };
+    let shown = root.seek.shown_ms(s);
+    let dur = s.dur.max(0.0) as u64;
+    let f = if dur > 0 { (shown as f32 / dur as f32).clamp(0.0, 1.0) } else { 0.0 };
+    let icon_btn = |id: &'static str, name: &'static str, size: f32, color: u32| div().id(id).size(px(size + 16.)).flex().items_center().justify_center().rounded_full().cursor_pointer().child(icon(name).size(px(size)).text_color(rgb(color)));
+    let main = if c.glass { crate::ui::glass_player::main(root, s, size, cx) } else { seek_area(div(), cx).w_full().h(h).flex_none().flex().flex_col().items_center().px(px(24.)).pt_3().pb_4()
+        .bg(linear_gradient(180., linear_color_stop(rgb(root.art_of(&s.image)), 0.), linear_color_stop(rgb(c.bg), 0.85)))
         // 上段：閉じる・どこから再生中か・メニュー
         .child(div().w_full().flex().items_center()
             .child(icon_btn("pl-close", "down", 24., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| { this.nav.player_open = false; cx.notify(); })))
             .child(div().flex_1().min_w_0().flex().flex_col().items_center()
                 .child(div().text_size(px(11.)).child(s.context_label()))
                 .child(div().text_size(px(13.)).font_weight(FontWeight::BOLD).truncate().child(s.context_name.clone())))
-            .child(icon_btn("pl-more", "more", 24., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                let Some(s) = this.state.as_ref() else { return };
-                let track = crate::model::Track { uri: s.uri.clone(), title: s.title.clone(), artist: s.artist.clone(), image: s.image.clone(), dur: 0 };
-                this.open_menu(crate::ui::menu::MenuTarget::Track { track, liked: None }, cx);
-            }))))
+            .child(icon_btn("pl-more", "more", 24., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.player_menu(cx)))))
         // ジャケット：窓に合わせて最大 480
         .child(div().flex_1().min_h_0().w_full().flex().items_center().justify_center().py_4()
             .child(div().size(px(480.)).max_w_full().max_h_full().rounded(px(8.)).overflow_hidden().child(cover(&s.image, 480., false, c))))
@@ -49,9 +58,7 @@ pub fn player(root: &Root, h: Pixels, cx: &mut Context<Root>) -> gpui::AnyElemen
                     .child(div().text_size(px(16.)).text_color(rgb(c.sub)).truncate().child(s.artist.clone())))
                 .child(icon_btn("pl-like", if s.liked { "check" } else { "add" }, 28., if s.liked { c.accent } else { c.fg }).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_like(cx)))))
             // シーク：線 4、つまみ 12。ドラッグ中は表示だけ動かし、離したら送る
-            .child(div().id("pl-seek").h(px(16.)).flex().items_center().cursor_pointer().relative()
-                .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, cx| { this.seek.dragging = Some(frac(this.seek_bounds.get(), e.position.x)); cx.notify(); }))
-                .child(canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {}).absolute().size_full())
+            .child(seek_track(root, 16., cx)
                 .child(div().w_full().h(px(4.)).rounded_full().bg(rgba(0xFFFFFF4D)).child(div().h_full().w(relative(f)).rounded_full().bg(rgb(c.fg))))
                 .child(div().absolute().left(relative(f)).ml(px(-6.)).size(px(12.)).rounded_full().bg(rgb(c.fg))))
             .child(div().flex().justify_between().text_size(px(11.)).text_color(rgb(c.sub)).child(fmt_time(shown)).child(fmt_time(dur)))
@@ -71,14 +78,15 @@ pub fn player(root: &Root, h: Pixels, cx: &mut Context<Root>) -> gpui::AnyElemen
                 .when(!s.device.is_empty(), |d| d.child(div().text_size(px(12.)).text_color(rgb(c.accent)).child(s.device.clone())))
                 .child(div().flex_1())
                 .child(icon_btn("pl-share", "share", 20., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.share(cx))))
-                .child(icon_btn("pl-queue", "queue", 20., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_sheet(crate::ui::sheet::Sheet::Queue, cx))))));
+                .child(icon_btn("pl-queue", "queue", 20., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_sheet(crate::ui::sheet::Sheet::Queue, cx)))))).into_any_element() };
     let extras = div().w_full().max_w(px(560.)).px_4().pb(px(48.)).flex().flex_col().gap_4()
         .children(crate::ui::lyrics::card(root, s, cx))
         .children(about_card(root, cx))
         .children(next_card(root, s, cx));
     // 重ねた画面なので、下の画面に押したことを届けない
-    div().size_full().relative().bg(rgb(c.bg)).occlude()
-        .child(div().id("pl-scroll").size_full().overflow_y_scroll().flex().flex_col().items_center().child(main).child(extras))
+    div().size_full().relative().bg(rgb(c.bg)).text_color(rgb(c.fg)).occlude()
+        // Glass の歌詞・キューの面では、下に続くものを出さない（流すのはその面の中だけ）
+        .child(div().id("pl-scroll").size_full().overflow_y_scroll().track_scroll(&root.player_scroll).flex().flex_col().items_center().child(main).when(!c.glass || root.nav.pane == 0, |d| d.child(extras)))
         .when(root.lyrics_open, |d| d.child(crate::ui::lyrics::full(root, s, cx)))
         .into_any_element()
 }

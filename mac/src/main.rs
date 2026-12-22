@@ -104,7 +104,9 @@ pub(crate) struct Root {
     pub(crate) profile_input: Entity<ui::input::TextInput>,
     pub(crate) saving: bool,
     /// ジャケットの色（画像の URL → 色）。読んでいる途中は入れない
-    art: std::collections::HashMap<String, u32>,
+    art: std::collections::HashMap<String, art_color::Art>,
+    /// Glass のプレーヤーの背景がどこまで流れたか（0〜1 で 1 周、40 秒）
+    pub(crate) flow: f32,
     art_pending: std::collections::HashSet<String>,
     /// 歌詞（曲の URI と、読めたもの）。歌詞の全画面を出しているか、全画面で最後に送った行
     lyrics: Option<(String, Option<lyrics::Lyrics>)>,
@@ -126,6 +128,7 @@ pub(crate) struct Root {
     pub(crate) next_up: Option<(String, Option<model::Track>)>,
     pub(crate) lyrics_shown: std::cell::Cell<Option<usize>>,
     pub(crate) lyrics_scroll: gpui::ScrollHandle,
+    pub(crate) player_scroll: gpui::ScrollHandle,
     /// 「⋮」の曲メニューで調べた曲の情報（None は調べ中、Some(None) は調べられなかった）
     pub(crate) menu_info: Option<Option<model::TrackInfo>>,
     /// 調べ終わる前に押された「アルバムに移動」(true)・「アーティストに移動」(false)
@@ -181,9 +184,20 @@ impl Root {
             if this.update(cx, |this, cx| this.set_logged_in(logged_in, cx)).is_err() { break; }
         });
         // 再生中は進み具合を描き直す
-        let ticker = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| loop {
-            cx.background_executor().timer(Duration::from_millis(250)).await;
-            if this.update(cx, |this, cx| if this.state.as_ref().is_some_and(|s| s.playing) { cx.notify(); }).is_err() { break; }
+        let ticker = cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
+            let mut wait = 250u64;
+            loop {
+                cx.background_executor().timer(Duration::from_millis(wait)).await;
+                let Ok(flowing) = this.update(cx, |this, cx| {
+                    let playing = this.state.as_ref().is_some_and(|s| s.playing);
+                    if playing { cx.notify(); }
+                    // Glass のプレーヤーの背景を流しているあいだだけ、細かく描き直す
+                    let flowing = playing && this.colors.glass && this.nav.player_open;
+                    if flowing { this.flow = (this.flow + wait as f32 / 40_000.).fract(); }
+                    flowing
+                }) else { break };
+                wait = if flowing { 50 } else { 250 };
+            }
         });
         let light = is_light(window.appearance());
         let colors = pick_colors(&store, light);
@@ -214,7 +228,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), art_pending: Default::default(), lyrics: None, queue_for: String::new(), queue: None, queue_edit: false, qdrag: None, timer: Default::default(), timer_task: None, devices: None, dev_busy: None, dev_failed: None, about: None, next_up: None, lyrics_open: false, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), menu_info: None, menu_go: None, menu_lib: None, create_kind: None, create_input, feed_pages: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), flow: 0., art_pending: Default::default(), lyrics: None, queue_for: String::new(), queue: None, queue_edit: false, qdrag: None, timer: Default::default(), timer_task: None, devices: None, dev_busy: None, dev_failed: None, about: None, next_up: None, lyrics_open: false, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), player_scroll: Default::default(), menu_info: None, menu_go: None, menu_lib: None, create_kind: None, create_input, feed_pages: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -519,6 +533,13 @@ impl Root {
         cx.notify();
     }
 
+    /// 全画面プレーヤーの「⋮」
+    pub(crate) fn player_menu(&mut self, cx: &mut Context<Self>) {
+        let Some(s) = self.state.as_ref() else { return };
+        let track = model::Track { uri: s.uri.clone(), title: s.title.clone(), artist: s.artist.clone(), image: s.image.clone(), dur: 0 };
+        self.open_menu(ui::menu::MenuTarget::Track { track, liked: None }, cx);
+    }
+
     /// 「⋮」のメニューを開く。曲ならアルバム・アーティスト・お気に入りか、ページならライブラリにあるかを裏で調べる
     pub(crate) fn open_menu(&mut self, t: ui::menu::MenuTarget, cx: &mut Context<Self>) {
         (self.menu_info, self.menu_go, self.menu_lib) = (None, None, None);
@@ -640,6 +661,15 @@ impl Root {
                 cx.notify();
             });
         }).detach();
+        cx.notify();
+    }
+
+    /// Glass のプレーヤーの面を替える。出ている面をもう一度選んだらジャケットに戻る
+    pub(crate) fn set_pane(&mut self, pane: u8, cx: &mut Context<Self>) {
+        self.nav.pane = if self.nav.pane == pane { 0 } else { pane };
+        self.player_scroll.set_offset(gpui::Point::default());
+        self.lyrics_shown.set(None);
+        if self.nav.pane == 2 { self.load_queue(cx); }
         cx.notify();
     }
 
@@ -843,7 +873,8 @@ impl Root {
     }
 
     /// ジャケットの色。まだなら灰色
-    pub(crate) fn art_of(&self, url: &str) -> u32 { self.art.get(url).copied().unwrap_or(0x3A3A3A) }
+    pub(crate) fn art_of(&self, url: &str) -> u32 { self.arts_of(url).main }
+    pub(crate) fn arts_of(&self, url: &str) -> art_color::Art { self.art.get(url).copied().unwrap_or(art_color::GRAY) }
 
     /// ジャケットの色を裏で読む（読み終えたら描き直す）
     pub(crate) fn want_art(&mut self, url: &str, cx: &mut Context<Self>) {
@@ -952,7 +983,8 @@ impl Render for Root {
             self.want_art(&image, cx);
             if self.nav.player_open { self.want_lyrics(&uri, &image, cx); self.want_extras(cx); }
             // キューを開いているあいだに曲が変わったら読み直す
-            if self.sheet == Some(ui::sheet::Sheet::Queue) && self.queue_for != uri { self.load_queue(cx); }
+            let queue_shown = self.sheet == Some(ui::sheet::Sheet::Queue) || (self.nav.player_open && self.nav.pane == 2);
+            if queue_shown && self.queue_for != uri { self.load_queue(cx); }
         }
         self.want_feed(cx);
         // Glass のホームの「あなたへのおすすめ」は、カードの地にジャケットの色を使う
@@ -984,7 +1016,7 @@ impl Render for Root {
                 .child(ui::sidebar::sidebar(self, cx))
                 .child(div().flex_1().min_w_0().h_full().bg(rgb(c.bg)).child(ui::content(self, cx))))
             .child(ui::mini_player::mini_player(self, cx))
-            .when(self.nav.player_open, |d| d.child(div().absolute().inset_0().child(ui::player::player(self, window.viewport_size().height, cx))))
+            .when(self.nav.player_open, |d| d.child(div().absolute().inset_0().child(ui::player::player(self, window.viewport_size(), cx))))
             .when(self.drawer_open, |d| d.child(ui::drawer::drawer(self, cx)))
             .when_some(self.sheet.clone(), |d, sh| d.child(ui::sheet_body(self, &sh, cx)))
             .when_some(self.toast.as_ref().map(|t| t.text.clone()), |d, t| d.child(ui::sheet::toast(&t)))

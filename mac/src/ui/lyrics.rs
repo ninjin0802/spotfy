@@ -25,7 +25,10 @@ pub fn card(root: &Root, s: &PlayerState, cx: &mut Context<Root>) -> Option<AnyE
         div().py(px(3.)).text_size(px(20.)).line_height(px(26.)).font_weight(FontWeight::BOLD).text_color(line_color(l, i, cur)).child(w.clone())
     });
     Some(div().id("lyrics-card").w_full().rounded(px(10.)).p_4().cursor_pointer().bg(rgb(lyrics_bg(Some(l), root.art_of(&s.image))))
-        .on_click(cx.listener(|this, _, _, cx| { this.lyrics_open = true; this.lyrics_shown.set(None); cx.notify(); }))
+        .on_click(cx.listener(|this, _, _, cx| {
+            if this.colors.glass { this.set_pane(1, cx); return; }
+            this.lyrics_open = true; this.lyrics_shown.set(None); cx.notify();
+        }))
         .child(div().pb_3().text_size(px(16.)).font_weight(FontWeight::BOLD).text_color(rgb(0xFFFFFF)).child(tr("歌詞", "Lyrics")))
         .children(lines).into_any_element())
 }

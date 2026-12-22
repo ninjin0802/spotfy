@@ -21,14 +21,42 @@ pub fn art_color(px: &[[u8; 3]]) -> u32 {
     rgb_of(y.atan2(x).to_degrees().rem_euclid(360.), (ss / sw).min(0.75), (sv / sw).min(0.42))
 }
 
-/// 画像を読んで 64×64 に縮め、色を出す（裏のスレッドで呼ぶ）
-/// 読めなかった画像は灰色として覚える（覚えないと、描き直すたびに取りに行き直す）
-pub fn or_gray(r: anyhow::Result<u32>) -> u32 { r.unwrap_or(0x3A3A3A) }
+/// ジャケットの色：ひとつにまとめた色と、Glass のプレーヤーの背景で流す 4 色
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Art { pub main: u32, pub flow: [u32; 4] }
 
-pub fn of_url(url: &str) -> anyhow::Result<u32> {
+pub const GRAY: Art = Art { main: 0x3A3A3A, flow: [0x3A3A3A; 4] };
+
+/// 目立つ色を 4 つ（色相 12 と、白黒の明暗 2 に分け、広くて鮮やかな順）。足りなければ繰り返す。白い文字が読めるよう、明るさは 0.82 まで
+pub fn flow_colors(px: &[[u8; 3]]) -> [u32; 4] {
+    // 分けた箱ごとの、重み・画素の数・RGB の合計
+    let mut bins = [(0f32, 0f32, [0f32; 3]); 14];
+    for p in px {
+        let (h, s, v) = hsv(*p);
+        let b = &mut bins[if s > 0.2 && v > 0.15 { (h / 30.) as usize % 12 } else if v < 0.5 { 12 } else { 13 }];
+        b.0 += 0.2 + s;
+        b.1 += 1.;
+        for i in 0..3 { b.2[i] += p[i] as f32; }
+    }
+    let mut found: Vec<_> = bins.into_iter().filter(|b| b.1 > 0.).collect();
+    found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    if found.is_empty() { return GRAY.flow; }
+    let colors: Vec<u32> = found.iter().take(4).map(|(_, n, sum)| {
+        let (h, s, v) = hsv(sum.map(|x| (x / n) as u8));
+        rgb_of(h, (s * 1.15).min(1.), v.min(0.82))
+    }).collect();
+    std::array::from_fn(|i| colors[i % colors.len()])
+}
+
+/// 読めなかった画像は灰色として覚える（覚えないと、描き直すたびに取りに行き直す）
+pub fn or_gray(r: anyhow::Result<Art>) -> Art { r.unwrap_or(GRAY) }
+
+/// 画像を読んで 64×64 に縮め、色を出す（裏のスレッドで呼ぶ）
+pub fn of_url(url: &str) -> anyhow::Result<Art> {
     let bytes = crate::http::fetch_image(url)?;
     let img = image::load_from_memory(&bytes)?.thumbnail_exact(64, 64).to_rgb8();
-    Ok(art_color(&img.pixels().map(|p| p.0).collect::<Vec<_>>()))
+    let px: Vec<_> = img.pixels().map(|p| p.0).collect();
+    Ok(Art { main: art_color(&px), flow: flow_colors(&px) })
 }
 
 fn hsv([r, g, b]: [u8; 3]) -> (f32, f32, f32) {
@@ -78,8 +106,20 @@ mod tests {
     }
 
     #[test]
+    fn flow_colors_cases() {
+        let mut px = vec![[220, 30, 30]; 60];
+        px.extend(vec![[30, 40, 230]; 40]);
+        let c = flow_colors(&px).map(parts);
+        assert!(c.iter().any(|(r, _, b)| r > b) && c.iter().any(|(r, _, b)| b > r), "赤と青の両方 {c:?}");
+        for px in [vec![], vec![[255, 255, 255]; 9], vec![[255, 240, 0]; 9], vec![[0, 0, 0]; 9]] {
+            for (r, g, b) in flow_colors(&px).map(parts) { assert!(r.max(g).max(b) <= 210, "明るさ {r} {g} {b}"); }
+        }
+    }
+
+    #[test]
     fn art_failure_is_remembered_gray() {
-        assert_eq!(or_gray(Err(anyhow::anyhow!("404"))), 0x3A3A3A);
-        assert_eq!(or_gray(Ok(0x804020)), 0x804020);
+        assert_eq!(or_gray(Err(anyhow::anyhow!("404"))), GRAY);
+        let a = Art { main: 0x804020, flow: [1, 2, 3, 4] };
+        assert_eq!(or_gray(Ok(a)), a);
     }
 }

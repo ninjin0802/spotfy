@@ -70,16 +70,16 @@ pub fn picks(items: &[Card], root: &Root, cx: &mut Context<Root>) -> AnyElement 
         .into_any_element()
 }
 
-/// ジャンルのタイル（2 列、1.6:1、左下に名前）
+/// ジャンルのタイル（電話は 2 列。窓は 3 列で、左下に名前）
 pub fn genre_tiles(tiles: &[Card], c: Colors, cx: &mut Context<Root>) -> AnyElement {
     let tiles = tiles.iter().map(|t| {
         let uri = t.uri.clone();
-        div().id(SharedString::from(format!("gt-{}", t.uri))).min_w_0().h(px(150.)).rounded(px(12.)).relative().cursor_pointer().bg(rgb(hex(&t.subtitle).unwrap_or(c.card2)))
+        div().id(SharedString::from(format!("gt-{}", t.uri))).min_w_0().h(px(125.)).rounded(px(12.)).relative().cursor_pointer().bg(rgb(hex(&t.subtitle).unwrap_or(c.card2)))
             .on_click(cx.listener(move |this, _, _, cx| this.open(&uri, cx)))
             .when(!t.image.is_empty(), |d| d.child(img(SharedString::from(t.image.clone())).absolute().top(px(10.)).right(px(10.)).size(px(56.)).rounded(px(6.)).object_fit(ObjectFit::Cover)))
             .child(div().absolute().left_0().right_0().bottom_0().p_3().text_size(px(15.)).font_weight(FontWeight::BOLD).text_color(rgb(0xFFFFFF)).line_clamp(2).child(t.title.clone()))
     });
-    div().grid().grid_cols(2).gap(px(10.)).px_4().children(tiles).into_any_element()
+    div().grid().grid_cols(3).gap(px(10.)).px_4().children(tiles).into_any_element()
 }
 
 /// 「見つける」：フォロー中のアーティストの新着と、ジャンル
