@@ -32,7 +32,7 @@
 <h2>13.2 ページに入れるもの</h2>
 <p>open.spotify.com のメインフレームにだけ、この順で入れる。<code>polyfill.js</code> と <code>bridge.js</code> は Android と同じファイルを読み込む（写しは作らない）。</p>
 <ol>
-<li><code>mac/src/shim.js</code>：<code>window.__native</code> を作る。<code>send</code> は <code>window.webkit.messageHandlers.spotfy</code>（open.spotify.com のメインフレームからのものだけ受け取る）。<code>relay</code> は <code>polyfill.js</code> より先に控えた <code>fetch</code> で、Cookie を付けずに送る（Android は WebView が付ける X-Requested-With を避けるために端末から送り直すが、WKWebView は付けない）。<code>getSetting('deviceName')</code> は Mac のコンピューター名。音量バーは再生要素の <code>volume</code> を包んで効かせる：実際の音量は「ページが入れた値 × バーの 3 乗」で、読むとページが入れた値を返す（クロスフェード・つなぎ目・広告のミュートとぶつからない）。バーが 0 でも 0.00001 倍を残す（0 ちょうどだと WebKit が要素を止める）</li>
+<li><code>mac/src/shim.js</code>：<code>window.__native</code> を作る。<code>send</code> は <code>window.webkit.messageHandlers.spotfy</code>（open.spotify.com のメインフレームからのものだけ受け取る）。<code>relay</code> は <code>polyfill.js</code> より先に控えた <code>fetch</code> で、Cookie を付けずに送る（Android は WebView が付ける X-Requested-With を避けるために端末から送り直すが、WKWebView は付けない）。<code>getSetting('deviceName')</code> は Mac のコンピューター名。音量バーは再生要素の <code>volume</code> を包んで効かせる：実際の音量は「ページが入れた値 × バーの 3 乗」で、読むとページが入れた値を返す（クロスフェード・つなぎ目・広告のミュートとぶつからない）。バーが 0 でも 0.00001 倍を残す（0 ちょうどだと WebKit が要素を止める）。WebKit は、ほかの要素が鳴っているあいだの音ありの <code>play()</code> を断り、<code>pause</code> を知らせる。クロスフェードの途中で広告が来たときに全体が一時停止にならないよう、ほかの要素が鳴っていれば音量 0 で始め、始まったら戻す</li>
 <li><code>polyfill.js</code>：<code>__native</code> がもうあるので、Android との連絡口の部分は何もしない</li>
 <li><code>bridge.js</code></li>
 </ol>

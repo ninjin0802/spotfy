@@ -12,7 +12,23 @@ const mediaElement = () => class HTMLMediaElement {
   #v = 1;
   get volume() { return this.#v; }
   set volume(v) { v = Number(v); if (!Number.isFinite(v)) throw new TypeError('bad volume'); if (v < 0 || v > 1) throw new RangeError('IndexSizeError'); this.#v = v; }
-  play() { return Promise.resolve(this); }
+  paused = true; muted = false; events = [];
+  static all = [];
+  constructor() { HTMLMediaElement.all.push(this); }
+  pause() { this.paused = true; }
+  // Spotify のドメインでは、ほかの要素が鳴っているあいだの、音ありの play() を断る。play のあとに pause を知らせ、Web Player は一時停止と受け取る。
+  // もう鳴っている要素への play() は断らない（本物で確かめた）
+  async play() {
+    if (!this.paused) return this;
+    this.paused = false; this.events.push('play');
+    await new Promise((r) => setTimeout(r, 5));
+    if (!this.muted && this.#v > 0 && HTMLMediaElement.all.some((e) => e !== this && !e.paused && !e.muted)) {
+      this.paused = true; this.events.push('pause');
+      throw Object.assign(new Error('refused'), { name: 'NotAllowedError' });
+    }
+    this.events.push('playing');
+    return this;
+  }
 };
 
 function page({ fetchImpl, settings } = {}) {
@@ -162,6 +178,46 @@ const tests = {
     assert.ok(silent(a), 'フェードの途中でも消えたまま');
     a.volume = 0;
     assert.equal(p.real(a), 0, 'ページが入れた 0 はそのまま');
+  },
+  // クロスフェードで次の曲が鳴っているところへ広告が来ると、広告の play() が断られ、全体が一時停止になっていた
+  async ad_starts_while_next_song_plays() {
+    const p = page({ settings: { volume: '0.5' } });
+    const next = p.audio(), ad = p.audio();
+    await next.play();
+    const started = ad.play();
+    // 鳴り始める前に、橋が広告の音量を入れる
+    ad.muted = false; ad.volume = 0.001;
+    assert.equal(ad.volume, 0.001);
+    assert.equal(p.real(ad), 0, '始まるまでは音量 0 のまま');
+    await started;
+    assert.deepEqual(ad.events, ['play', 'playing'], '一時停止を知らせない');
+    assert.equal(p.real(ad), 0.001 * 0.125, '始まったら、ページが入れた音量に戻す');
+    assert.equal(p.real(next), 0.125, '次の曲の音量は変えない');
+    assert.equal(next.paused, false);
+  },
+  // 鳴っている要素に play() が重なっても、音を途切れさせない
+  async play_again_while_playing() {
+    const p = page();
+    const a = p.audio(), b = p.audio();
+    await a.play(); await b.play();
+    const again = b.play();
+    assert.equal(p.real(b), 1);
+    await again.catch(() => {});
+    // 音量 0 で始めている途中に重なったら、始まってから戻す
+    b.pause();
+    const first = b.play(), second = b.play();
+    assert.equal(p.real(b), 0);
+    await Promise.all([first, second]);
+    assert.equal(p.real(b), 1);
+  },
+  // 1 つだけで鳴らすときは、今までどおり初めから音を出す
+  async lone_play_is_not_quiet() {
+    const p = page();
+    const a = p.audio(), old = p.audio();
+    await old.play(); old.pause();
+    const started = a.play();
+    assert.equal(p.real(a), 1);
+    await started;
   },
   async volume_odd_values() {
     for (const v of [undefined, 'x', '', '7']) {

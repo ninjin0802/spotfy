@@ -8,7 +8,7 @@
 
 Android と Mac で動く、非公式の Spotify プレーヤーです。無料アカウントで使えます。
 
-<a href="https://github.com/ninjin0802/spotfy/releases/download/v2.8.0/spotfy-2.8.0.apk"><img src="docs/readme/download-android.svg" width="260" alt="Android 版をダウンロード"></a>&nbsp;&nbsp;<a href="https://github.com/ninjin0802/spotfy/releases/download/v2.9.0/spotfy-mac-2.9.0.zip"><img src="docs/readme/download-mac.svg" width="260" alt="Mac 版をダウンロード"></a>
+<a href="https://github.com/ninjin0802/spotfy/releases/download/v2.8.0/spotfy-2.8.0.apk"><img src="docs/readme/download-android.svg" width="260" alt="Android 版をダウンロード"></a>&nbsp;&nbsp;<a href="https://github.com/ninjin0802/spotfy/releases/download/v2.9.1/spotfy-mac-2.9.1.zip"><img src="docs/readme/download-mac.svg" width="260" alt="Mac 版をダウンロード"></a>
 
 [使い方](docs/manual.md) ・ [変更履歴](CHANGELOG.md) ・ [すべての版](https://github.com/ninjin0802/spotfy/releases)
 
@@ -64,7 +64,7 @@ Android 8.0 以降で使えます。
 
 Apple シリコン（M1 以降）の Mac と、macOS 13 以降で使えます。
 
-1. **[spotfy-mac-2.9.0.zip](https://github.com/ninjin0802/spotfy/releases/download/v2.9.0/spotfy-mac-2.9.0.zip)** をダウンロードして開き、出てきた `spotfy.app` を「アプリケーション」へ移す
+1. **[spotfy-mac-2.9.1.zip](https://github.com/ninjin0802/spotfy/releases/download/v2.9.1/spotfy-mac-2.9.1.zip)** をダウンロードして開き、出てきた `spotfy.app` を「アプリケーション」へ移す
 2. `spotfy.app` を開く。止められたら「完了」を押す
 3. **システム設定 → プライバシーとセキュリティ** の下のほうにある **このまま開く** を押す
 4. Spotify アカウントでログインする
