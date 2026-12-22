@@ -16,8 +16,10 @@ const mediaElement = () => class HTMLMediaElement {
   static all = [];
   constructor() { HTMLMediaElement.all.push(this); }
   pause() { this.paused = true; }
-  // Spotify のドメインでは、ほかの要素が鳴っているあいだの、音ありの play() を断る。play のあとに pause を知らせ、Web Player は一時停止と受け取る
+  // Spotify のドメインでは、ほかの要素が鳴っているあいだの、音ありの play() を断る。play のあとに pause を知らせ、Web Player は一時停止と受け取る。
+  // もう鳴っている要素への play() は断らない（本物で確かめた）
   async play() {
+    if (!this.paused) return this;
     this.paused = false; this.events.push('play');
     await new Promise((r) => setTimeout(r, 5));
     if (!this.muted && this.#v > 0 && HTMLMediaElement.all.some((e) => e !== this && !e.paused && !e.muted)) {
@@ -192,6 +194,21 @@ const tests = {
     assert.equal(p.real(ad), 0.001 * 0.125, '始まったら、ページが入れた音量に戻す');
     assert.equal(p.real(next), 0.125, '次の曲の音量は変えない');
     assert.equal(next.paused, false);
+  },
+  // 鳴っている要素に play() が重なっても、音を途切れさせない
+  async play_again_while_playing() {
+    const p = page();
+    const a = p.audio(), b = p.audio();
+    await a.play(); await b.play();
+    const again = b.play();
+    assert.equal(p.real(b), 1);
+    await again.catch(() => {});
+    // 音量 0 で始めている途中に重なったら、始まってから戻す
+    b.pause();
+    const first = b.play(), second = b.play();
+    assert.equal(p.real(b), 0);
+    await Promise.all([first, second]);
+    assert.equal(p.real(b), 1);
   },
   // 1 つだけで鳴らすときは、今までどおり初めから音を出す
   async lone_play_is_not_quiet() {

@@ -39,7 +39,7 @@
       var el = this;
       if (!asked.has(el)) hold(el, vol.get.call(el));
       var busy = els.some(function (r) { var o = r.deref(); return o && o !== el && !o.paused && !o.muted; });
-      if (!busy) return play0.apply(el, arguments);
+      if (!busy || !el.paused) return play0.apply(el, arguments);
       var turn = {};
       quiet.set(el, turn);
       hold(el, asked.get(el));
