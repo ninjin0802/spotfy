@@ -21,24 +21,14 @@ impl Root {
     pub(crate) fn follow_user(&mut self, uri: &str, on: bool, cx: &mut Context<Self>) {
         self.follow_on.insert(uri.to_string(), on);
         let (u, f) = (uri.to_string(), api::follow_user(&self.bridge, uri, on));
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Err(e) = f.await {
-                let _ = this.update(cx, |this, cx| { note(&this.log, "bridge.error", &format!("followUser {e:?}")); this.follow_on.insert(u, !on); cx.notify(); });
-            }
-        }).detach();
-        cx.notify();
+        self.attempt(f, "followUser", cx, move |this| { this.follow_on.insert(u, !on); });
     }
 
     /// アーティストのフォローを切り替える。表示を先に替え、失敗したら戻す
     pub(crate) fn follow_artist(&mut self, uri: &str, on: bool, cx: &mut Context<Self>) {
         self.follow_on.insert(uri.to_string(), on);
         let (u, f) = (uri.to_string(), api::follow(&self.bridge, uri, on));
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Err(e) = f.await {
-                let _ = this.update(cx, |this, cx| { note(&this.log, "bridge.error", &format!("follow {e:?}")); this.follow_on.insert(u, !on); cx.notify(); });
-            }
-        }).detach();
-        cx.notify();
+        self.attempt(f, "follow", cx, move |this| { this.follow_on.insert(u, !on); });
     }
 
     pub(crate) fn edit_profile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -54,18 +44,16 @@ impl Root {
         if name.is_empty() { return; }
         self.saving = true;
         let f = api::edit_profile(&self.bridge, Some(&name));
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let ok = matches!(f.await, Ok(serde_json::Value::Bool(true)));
-            let _ = this.update(cx, |this, cx| {
-                this.saving = false;
-                this.toast(if ok { tr("プロフィールを更新しました", "Profile updated") } else { tr("保存できませんでした", "Couldn't save") }, cx);
-                if ok {
-                    this.sheet = None;
-                    this.run(api::profile(&this.bridge, None), "profile:", cx, |this, p, _| { this.profiles.insert(String::new(), p); });
-                    this.run(api::user(&this.bridge), "user", cx, |this, u, _| { if let Some(u) = &u { let _ = this.store.cache_set("user", &u.to_json()); } this.user = u; });
-                }
-            });
-        }).detach();
+        self.then(f, cx, |this, r, cx| {
+            let ok = matches!(r, Ok(serde_json::Value::Bool(true)));
+            this.saving = false;
+            this.toast(if ok { tr("プロフィールを更新しました", "Profile updated") } else { tr("保存できませんでした", "Couldn't save") }, cx);
+            if ok {
+                this.sheet = None;
+                this.run(api::profile(&this.bridge, None), "profile:", cx, |this, p, _| { this.profiles.insert(String::new(), p); });
+                this.load_user(cx);
+            }
+        });
         cx.notify();
     }
 

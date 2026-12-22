@@ -112,14 +112,10 @@ impl Root {
         self.dev_busy = Some(id.to_string());
         self.dev_failed = None;
         let (u, f) = (id.to_string(), api::transfer(&self.bridge, id));
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let ok = f.await.unwrap_or(false);
-            let _ = this.update(cx, |this, cx| {
-                this.dev_busy = None;
-                if ok { this.sheet = None; } else { this.dev_failed = Some(u); }
-                cx.notify();
-            });
-        }).detach();
+        self.then(f, cx, |this, r, _| {
+            this.dev_busy = None;
+            if r.unwrap_or(false) { this.sheet = None; } else { this.dev_failed = Some(u); }
+        });
         cx.notify();
     }
 }

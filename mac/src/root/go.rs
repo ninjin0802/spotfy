@@ -90,10 +90,7 @@ impl Root {
     /// 下に少しのあいだお知らせを出す
     pub(crate) fn toast(&mut self, text: &str, cx: &mut Context<Self>) {
         self.toast = Some(toast::Toast::new(text, Instant::now()));
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            cx.background_executor().timer(toast::SHOW).await;
-            let _ = this.update(cx, |this, cx| { if this.toast.as_ref().is_some_and(|t| !t.visible(Instant::now())) { this.toast = None; cx.notify(); } });
-        }).detach();
+        self.then(cx.background_executor().timer(toast::SHOW), cx, |this, _, _| if this.toast.as_ref().is_some_and(|t| !t.visible(Instant::now())) { this.toast = None; });
         cx.notify();
     }
 }

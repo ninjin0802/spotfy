@@ -9,12 +9,16 @@ impl Root {
         });
     }
 
-    /// 準備ができたら、ホーム・ライブラリ・検索のタイルを読み直す
-    pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn load_user(&mut self, cx: &mut Context<Self>) {
         self.run(api::user(&self.bridge), "user", cx, |this, u, _| {
             if let Some(u) = &u { let _ = this.store.cache_set("user", &u.to_json()); }
             this.user = u;
         });
+    }
+
+    /// 準備ができたら、ホーム・ライブラリ・検索のタイルを読み直す
+    pub(crate) fn refresh(&mut self, cx: &mut Context<Self>) {
+        self.load_user(cx);
         self.run(api::home(&self.bridge, ""), "home:", cx, |this, h, _| {
             let _ = this.store.cache_set("home", &h.to_json().to_string());
             this.home = Some(h);
@@ -26,22 +30,6 @@ impl Root {
             let _ = this.store.cache_set("browse", &serde_json::Value::from(b.iter().map(Card::to_json).collect::<Vec<_>>()).to_string());
             this.browse = b;
         });
-    }
-
-    /// 橋の呼び出しを待ち、済んだら Root を書き換える。失敗は key を failed に入れ、ログに残す
-    pub(crate) fn run<T: 'static>(&mut self, f: impl std::future::Future<Output = Result<T, BridgeError>> + 'static, key: &str, cx: &mut Context<Self>, done: impl FnOnce(&mut Root, T, &mut Context<Root>) + 'static) {
-        let key = key.to_string();
-        self.failed.remove(&key);
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let r = f.await;
-            let _ = this.update(cx, |this, cx| {
-                match r {
-                    Ok(v) => done(this, v, cx),
-                    Err(e) => { note(&this.log, "bridge.error", &format!("{key} {e:?}")); this.failed.insert(key); }
-                }
-                cx.notify();
-            });
-        }).detach();
     }
 
     /// ページを読む。覚えていれば先に出ていて、裏で差し替える
@@ -83,27 +71,19 @@ impl Root {
             if self.feed_pages.contains_key(&u) { continue; }
             self.feed_pages.insert(u.clone(), None);
             let f = api::page(&self.bridge, &u);
-            cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                let r = f.await;
-                let _ = this.update(cx, |this, cx| match r {
-                    Ok(p) => { this.feed_pages.insert(u, Some(p)); cx.notify(); }
-                    Err(e) => note(&this.log, "bridge.error", &format!("feed {e:?}")),
-                });
-            }).detach();
+            self.then(f, cx, |this, r, _| match r {
+                Ok(p) => { this.feed_pages.insert(u, Some(p)); }
+                Err(e) => this.bridge_error("feed", &e),
+            });
         }
     }
 
     /// フィードのカードの＋／✓。表示を先に替え、失敗したら戻す
     pub(crate) fn feed_follow(&mut self, uri: &str, on: bool, cx: &mut Context<Self>) {
-        let set = |this: &mut Self, v: bool| if let Some(Some(p)) = this.feed_pages.get_mut(uri) { p.saved = v; };
+        let u = uri.to_string();
+        let set = move |this: &mut Self, v: bool| if let Some(Some(p)) = this.feed_pages.get_mut(&u) { p.saved = v; };
         set(self, on);
-        let (u, f) = (uri.to_string(), api::follow(&self.bridge, uri, on));
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            if let Err(e) = f.await {
-                let _ = this.update(cx, |this, cx| { note(&this.log, "bridge.error", &format!("follow {e:?}")); if let Some(Some(p)) = this.feed_pages.get_mut(&u) { p.saved = !on; } cx.notify(); });
-            }
-        }).detach();
-        cx.notify();
+        self.attempt(api::follow(&self.bridge, uri, on), "follow", cx, move |this| set(this, !on));
     }
 
     pub(crate) fn open_recents(&mut self, cx: &mut Context<Self>) {

@@ -24,7 +24,7 @@ impl Root {
             let _ = this.update(cx, |this, cx| {
                 if !this.search.deb.is_current(seq) { return; }
                 this.search.busy = false;
-                match r { Ok(v) => this.search.results = v, Err(e) => note(&this.log, "bridge.error", &format!("search {e:?}")) }
+                match r { Ok(v) => this.search.results = v, Err(e) => this.bridge_error("search", &e) }
                 cx.notify();
             });
         }).detach();

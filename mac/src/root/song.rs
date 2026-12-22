@@ -13,16 +13,12 @@ impl Root {
         let (u, (tx, rx)) = (url.to_string(), futures::channel::oneshot::channel());
         let u2 = u.clone();
         std::thread::spawn(move || { let _ = tx.send(art_color::of_url(&u2)); });
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let r = rx.await;
-            let _ = this.update(cx, |this, cx| {
-                this.art_pending.remove(&u);
-                let Ok(r) = r else { return };
-                if let Err(e) = &r { note(&this.log, "art.error", &e.to_string()); }
-                this.art.insert(u, art_color::or_gray(r));
-                cx.notify();
-            });
-        }).detach();
+        self.then(rx, cx, |this, r, _| {
+            this.art_pending.remove(&u);
+            let Ok(r) = r else { return };
+            if let Err(e) = &r { note(&this.log, "art.error", &e.to_string()); }
+            this.art.insert(u, art_color::or_gray(r));
+        });
     }
 
     /// いまの曲の歌詞（読めていれば）

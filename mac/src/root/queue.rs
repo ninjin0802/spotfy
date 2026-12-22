@@ -9,10 +9,7 @@ impl Root {
 
     /// 操作の 300 ms 後に読み直す（Web Player に反映されるのを待つ）
     pub(crate) fn reload_queue_soon(&mut self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            cx.background_executor().timer(Duration::from_millis(300)).await;
-            let _ = this.update(cx, |this, cx| this.load_queue(cx));
-        }).detach();
+        self.then(cx.background_executor().timer(Duration::from_millis(300)), cx, |this, _, cx| this.load_queue(cx));
     }
 
     pub(crate) fn queue_skip(&mut self, i: &queue::QItem, cx: &mut Context<Self>) {

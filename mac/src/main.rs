@@ -58,7 +58,6 @@ pub(crate) struct Root {
     pub(crate) colors: theme::Colors,
     /// Mac がライトの見た目か（Glass だけが合わせる）
     light: bool,
-    /// 窓の後ろをぼかしているか（Glass の左の一覧と下の帯）
     focus: FocusHandle,
     web: Web,
     pub(crate) bridge: Arc<Bridge>,

@@ -17,23 +17,18 @@ impl Root {
         match t {
             ui::menu::MenuTarget::Track { track, .. } => {
                 let f = api::track_info(&self.bridge, &track.uri);
-                cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                    let r = f.await.ok();
-                    let _ = this.update(cx, |this, cx| {
-                        if this.sheet.as_ref() != Some(&want) { return; }
-                        this.menu_info = Some(r);
-                        if let Some(album) = this.menu_go.take() { this.menu_go_to(album, cx); }
-                        cx.notify();
-                    });
-                }).detach();
+                self.then(f, cx, move |this, r, cx| {
+                    if this.sheet.as_ref() != Some(&want) { return; }
+                    this.menu_info = Some(r.ok());
+                    if let Some(album) = this.menu_go.take() { this.menu_go_to(album, cx); }
+                });
             }
             ui::menu::MenuTarget::Page { uri, .. } => {
                 let f = api::in_library(&self.bridge, &uri);
-                cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-                    let r = f.await;
-                    let _ = this.update(cx, |this, cx| { if let Err(e) = &r { note(&this.log, "bridge.error", &format!("inLibrary {e:?}")); }
-                        let r = r.ok(); if this.sheet.as_ref() == Some(&want) { this.menu_lib = r; cx.notify(); } });
-                }).detach();
+                self.then(f, cx, move |this, r, _| {
+                    if let Err(e) = &r { this.bridge_error("inLibrary", e); }
+                    if this.sheet.as_ref() == Some(&want) { this.menu_lib = r.ok(); }
+                });
             }
         }
         self.open_sheet(sh, cx);
@@ -89,13 +84,10 @@ impl Root {
         let f = async move {
             if kind == "playlist" { api::create_playlist(&bridge, &name).await } else { api::create_folder(&bridge, &name).await.map(|_| String::new()) }
         };
-        cx.spawn(async move |this: WeakEntity<Self>, cx: &mut AsyncApp| {
-            let r = f.await;
-            let _ = this.update(cx, |this, cx| match r {
-                Ok(uri) => { this.toast(&done, cx); this.reload_library(cx); if !uri.is_empty() { this.open(&uri, cx); } }
-                Err(e) => { note(&this.log, "bridge.error", &format!("create {e:?}")); this.toast(tr("作成できませんでした", "Couldn't create it"), cx); }
-            });
-        }).detach();
+        self.then(f, cx, move |this, r, cx| match r {
+            Ok(uri) => { this.toast(&done, cx); this.reload_library(cx); if !uri.is_empty() { this.open(&uri, cx); } }
+            Err(e) => { this.bridge_error("create", &e); this.toast(tr("作成できませんでした", "Couldn't create it"), cx); }
+        });
         cx.notify();
     }
 }
