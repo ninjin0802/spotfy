@@ -457,6 +457,28 @@ for (const mainLoadMs of [700, 710, 720, 730, 740]) await test(`広告のあと�
     assert(sum <= VOLUME * 1.1, `${at(s, x.t)} に二重に鳴った（合計 ${sum.toFixed(2)}）`);
   }
 });
+await test('広告をブロックしていないときは、次が本物の広告なら重ねない（次の曲を広告の前に鳴らさない）', async () => {
+  const s = run({ adBefore: { index: 1, secs: 10 }, adPeek: 'skip', adblock: false });
+  await s.until(() => s.index === 1 && !s.onAd && s.main._t > 12, 120);
+  const ad = s.samples.findIndex((x) => x.ad), b = s.samples.findIndex((x) => [...x.levels.keys()].some((el) => (el.name === 'main' ? x.mainTrack : el.track) === 'spotify:track:B'));
+  assert(b > ad, '広告の前に次の曲が鳴った');
+});
+await test('クロスフェードの途中で止めて再生し直しても、次の曲が無音のままにならない', async () => {
+  for (const ms of [500, 3000, 6000, 9000]) {
+    const s = run({ playWhenReady: true });
+    await s.until(() => events(s, 'seamless.start').length > 0, 120);
+    await s.wait(ms / 1000);
+    s.call('pause'); await s.wait(5); s.call('resume'); await s.wait(12);
+    const x = s.samples[s.samples.length - 1];
+    assert(x.total >= VOLUME * 0.95, `重なり始めて ${ms}ms で止めたあと、大きさが ${x.total.toFixed(2)} のまま`);
+  }
+});
+await test('クロスフェード：早送りしない短い曲を、終わる前に無音にしない', async () => {
+  const s = run({ xf: 2, secsList: [30, 8, 30], playWhenReady: true, mainLoadMs: 1500 });
+  await s.until(() => s.index === 1 && s.main._t > 7.2, 120);
+  const x = s.samples[s.samples.length - 1];
+  assert(x.total >= VOLUME * 0.8, `残り 0.8 秒で大きさが ${x.total.toFixed(2)}`);
+});
 // 読み込みにかかる時間によって、見張り（0.1 秒ごと）が来る前に鳴り始めるので、ずらして確かめる
 for (const mainLoadMs of [700, 730, 760, 790]) await test(`クロスフェード：広告と重ねられなくても、前の曲はフェードアウト、次の曲はフェードインする（読み込み ${mainLoadMs}ms）`, async () => {
   const s = run({ adBefore: { index: 1, secs: 30 }, adPeek: 'stuck', playWhenReady: true, mainLoadMs });
