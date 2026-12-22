@@ -188,15 +188,16 @@ impl Root {
             let mut wait = 250u64;
             loop {
                 cx.background_executor().timer(Duration::from_millis(wait)).await;
-                let Ok(flowing) = this.update(cx, |this, cx| {
+                let Ok(next) = this.update(cx, |this, cx| {
                     let playing = this.state.as_ref().is_some_and(|s| s.playing);
                     if playing { cx.notify(); }
                     // Glass のプレーヤーの背景を流しているあいだだけ、細かく描き直す
                     let flowing = playing && this.colors.glass && this.nav.player_open;
                     if flowing { this.flow = (this.flow + wait as f32 / 40_000.).fract(); }
-                    flowing
+                    // ミニプレーヤーの線は 1 秒に 2 画素ほどしか伸びない
+                    if flowing { 50 } else if this.nav.player_open { 250 } else { 500 }
                 }) else { break };
-                wait = if flowing { 50 } else { 250 };
+                wait = next;
             }
         });
         let light = is_light(window.appearance());

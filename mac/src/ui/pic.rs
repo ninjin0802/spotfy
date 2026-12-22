@@ -4,8 +4,8 @@ use gpui::{App, Bounds, Canvas, Corners, Global, ObjectFit, Pixels, RenderImage,
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// 広げた画像を持つ量の上限
-const CAP: usize = 24 * 1024 * 1024;
+/// 広げた画像を持つ量の上限（同じだけ GPU にも載るので、使うメモリは 2 倍）
+const CAP: usize = 16 * 1024 * 1024;
 /// 見える所からこれだけ外側まで、先に読んでおく
 const AHEAD: f32 = 150.;
 /// 縮める先の、短い辺の画素数。窓の大きさを変えるたびに読み直さないよう、段にする。
@@ -89,13 +89,19 @@ fn load(key: Key, cx: &mut App) -> Option<Arc<RenderImage>> {
     None
 }
 
+/// 見えそうか。mask は切り抜きの枠、view は窓
+fn near(mask: Bounds<Pixels>, view: Bounds<Pixels>, b: Bounds<Pixels>) -> bool {
+    // 窓の外の棚では mask が 1 点につぶれるので、窓とも比べる
+    mask.dilate(px(AHEAD)).intersects(&b) && view.dilate(px(AHEAD)).intersects(&b)
+}
+
 /// 枠いっぱいに切り抜いて出す画像。大きさは呼ぶ側が付ける。読めるまで・読めないときは何も描かない
 pub fn pic(url: &str, corners: impl Into<Corners<Pixels>>) -> Canvas<Option<Arc<RenderImage>>> {
     let (url, corners) = (SharedString::from(url.to_string()), corners.into());
     canvas(
         move |b, window, cx| {
-            let near: Bounds<Pixels> = window.content_mask().bounds.dilate(px(AHEAD));
-            if url.is_empty() || b.is_empty() || !near.intersects(&b) { return None; }
+            let view = Bounds { origin: Default::default(), size: window.viewport_size() };
+            if url.is_empty() || b.is_empty() || !near(window.content_mask().bounds, view, b) { return None; }
             load((url, step(f32::from(b.size.width.max(b.size.height)) * window.scale_factor())), cx)
         },
         move |b, image, window, _| {
@@ -115,6 +121,17 @@ mod tests {
         // 回 9 が直前。古い順に、上限に収まる所まで
         assert_eq!(victims(&[(5, 40), (9, 40), (2, 40), (7, 40)], 9, 100), vec![2, 0]);
         assert!(victims(&[(5, 40), (9, 40)], 9, 100).is_empty());
+    }
+
+    #[test]
+    fn shelves_below_the_window_are_not_near() {
+        let r = |x: f32, y: f32, w: f32, h: f32| Bounds { origin: gpui::point(px(x), px(y)), size: gpui::size(px(w), px(h)) };
+        let (view, shelf) = (r(0., 0., 1100., 720.), |y: f32| r(240., y, 860., 200.));
+        // 窓の下の棚は、枠どうしの重なりが無く、つぶれた枠になる
+        assert!(!near(shelf(1500.).intersect(&view), view, r(240., 1500., 165., 165.)));
+        assert!(near(shelf(500.).intersect(&view), view, r(240., 500., 165., 165.)));
+        assert!(near(shelf(800.).intersect(&view), view, r(240., 800., 165., 165.)));
+        assert!(!near(shelf(500.).intersect(&view), view, r(1300., 500., 165., 165.)));
     }
 
     #[test]
