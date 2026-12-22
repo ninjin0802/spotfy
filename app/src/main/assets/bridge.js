@@ -1104,11 +1104,15 @@
     var stale = function () { return gen !== seam.gen || !seam.on || seam.forUri !== curUri || seam.phase !== 'loading'; };
     var fail = function (e) {
       if (stale()) return;
+      // 再生器を作る前に失敗すると seamDrop は何も残さないので、理由をここで残す
+      if (!seam.tp) pageDebug('seamless.preload', 'failed ' + String(e && (e.message || e)));
       seamDrop('preload ' + String(e && (e.message || e)));
       seam.phase = 'failed';
     };
     seamPeekNext(lp._loadedList).then(function (next) {
-      if (!next || typeof next !== 'object' || !next.fileId || next.isAd || next.playable === false) throw new Error('no-next');
+      if (!next || typeof next !== 'object' || !next.fileId || next.isAd || next.playable === false) {
+        throw new Error('no-next' + (next && typeof next === 'object' ? ' ad=' + !!next.isAd + ' noManifest=' + !!next.noManifest + ' file=' + !!next.fileId + ' playable=' + next.playable : ' ' + typeof next));
+      }
       // Web Player が実際に次に流す曲と違うことがある（シャッフルやキューの変化）。違えば使わない
       if (seamUpcoming() !== next.uri) throw new Error('mismatch');
       return lp._getTrackPlayer().then(function (tp) {
