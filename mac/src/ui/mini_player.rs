@@ -27,6 +27,7 @@ pub fn mini_player(root: &Root, cx: &mut Context<Root>) -> impl IntoElement {
                     Some(d) => div().text_size(px(12.)).font_weight(FontWeight::BOLD).text_color(rgb(c.accent)).truncate().child(d),
                     None => div().text_size(px(12.)).text_color(sub).child(tr("この Mac", "This Mac")),
                 }))
+            .children(crate::ui::volume::volume(root, "mini-volume", rgb(c.fg), cx).map(|d| d.w(px(130.)).flex_none()))
             .child(btn("mini-device", "device", 24., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| { cx.stop_propagation(); this.open_sheet(crate::ui::sheet::Sheet::Devices, cx); })))
             .child(btn("mini-like", if liked { "check" } else { "add" }, 24., if liked { c.accent } else { c.fg }).on_click(cx.listener(|this, _: &ClickEvent, _, cx| { cx.stop_propagation(); this.toggle_like(cx); })))
             .child(btn("mini-prev", "prev", 22., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| { cx.stop_propagation(); this.simple("prev", cx); })))

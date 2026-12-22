@@ -51,7 +51,7 @@ pub fn main(root: &Root, s: &PlayerState, size: Size<Pixels>, cx: &mut Context<R
     let c = crate::theme::glass(false);
     let top: AnyElement = if pane == 0 {
         // 止まっているあいだは小さく（Android と同じ 0.82）
-        let side = (h - 330.).clamp(140., 460.) * if s.playing { 1. } else { 0.82 };
+        let side = (h - 385.).clamp(140., 460.) * if s.playing { 1. } else { 0.82 };
         div().flex_1().min_h_0().flex().flex_col()
             .child(div().flex_1().min_h_0().flex().items_center().justify_center().child(art(&s.image, Some(side), 14., false, c).shadow_2xl()))
             .child(div().flex().items_center().child(names(21., 19.)).child(actions))
@@ -82,6 +82,7 @@ pub fn main(root: &Root, s: &PlayerState, size: Size<Pixels>, cx: &mut Context<R
             .child(button("pl-prev", "prev", 38., 64., 0xFFFFFFFF).on_click(cx.listener(|this, _, _, cx| this.simple("prev", cx))))
             .child(button("pl-play", if s.playing { "pause" } else { "play" }, 52., 80., 0xFFFFFFFF).on_click(cx.listener(|this, _, _, cx| this.toggle_play(cx))))
             .child(button("pl-next", "next", 38., 64., 0xFFFFFFFF).on_click(cx.listener(|this, _, _, cx| this.simple("next", cx)))))
+        .children(crate::ui::volume::volume(root, "pl-volume", rgba(0xFFFFFFD9), cx).map(|d| d.w_full().pb_2()))
         .child(div().pb_4().flex().items_center().justify_between()
             .child(pane_button("pl-lyrics", "lyrics", pane == 1).on_click(cx.listener(|this, _, _, cx| this.set_pane(1, cx))))
             .child(button("pl-device", device, 24., 48., if s.device.is_empty() { 0xFFFFFFB3 } else { c.accent << 8 | 0xFF }).on_click(cx.listener(|this, _, _, cx| this.open_sheet(crate::ui::sheet::Sheet::Devices, cx))))

@@ -86,6 +86,8 @@ pub(crate) struct Root {
     pub(crate) pages: PageCache,
     pub(crate) page_scroll: gpui::ScrollHandle,
     pub(crate) seek: seek::Seek,
+    /// 音量バーをつかんでいるあいだだけ
+    pub(crate) volume_drag: Option<ui::volume::Drag>,
     pub(crate) seek_bounds: Rc<std::cell::Cell<gpui::Bounds<gpui::Pixels>>>,
     /// 読み込みに失敗したもの（"home"・ページの URI など）
     pub(crate) failed: std::collections::HashSet<String>,
@@ -228,7 +230,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), flow: 0., art_pending: Default::default(), lyrics: None, queue_for: String::new(), queue: None, queue_edit: false, qdrag: None, timer: Default::default(), timer_task: None, devices: None, dev_busy: None, dev_failed: None, about: None, next_up: None, lyrics_open: false, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), player_scroll: Default::default(), menu_info: None, menu_go: None, menu_lib: None, create_kind: None, create_input, feed_pages: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), volume_drag: None, seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), flow: 0., art_pending: Default::default(), lyrics: None, queue_for: String::new(), queue: None, queue_edit: false, qdrag: None, timer: Default::default(), timer_task: None, devices: None, dev_busy: None, dev_failed: None, about: None, next_up: None, lyrics_open: false, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), player_scroll: Default::default(), menu_info: None, menu_go: None, menu_lib: None, create_kind: None, create_input, feed_pages: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -754,11 +756,29 @@ impl Root {
 
     pub(crate) fn setting(&self, name: &str, fallback: &str) -> String { self.store.get(name, fallback) }
 
+    pub(crate) fn volume(&self) -> f32 { self.volume_drag.map_or_else(|| settings::volume_value(&self.setting("volume", "1")), |(_, v)| v) }
+
+    /// 音量バーを動かした。すぐ鳴る音に効かせ、覚えるのは離したとき
+    pub(crate) fn volume_move(&mut self, drag: ui::volume::Drag, cx: &mut Context<Self>) {
+        self.volume_drag = Some(drag);
+        self.tell_setting("volume", &format!("{:.3}", drag.1));
+        cx.notify();
+    }
+
+    pub(crate) fn volume_release(&mut self, cx: &mut Context<Self>) {
+        if let Some((_, v)) = self.volume_drag.take() { self.set_setting("volume", &format!("{v:.3}"), cx); }
+    }
+
+    /// ページ（shim.js）に設定の値を知らせる
+    fn tell_setting(&self, name: &str, value: &str) {
+        let js = serde_json::json!([name, value]);
+        self.web.eval(&format!("window.__native && __native.applySetting && __native.applySetting.apply(null, {js})"));
+    }
+
     /// 設定を変える。ページ（shim.js）にも知らせ、すぐ効くものは当てる
     pub(crate) fn set_setting(&mut self, name: &str, value: &str, cx: &mut Context<Self>) {
         if let Err(e) = self.store.set(name, value) { note(&self.log, "settings.save", &e.to_string()); }
-        let js = serde_json::json!([name, value]);
-        self.web.eval(&format!("window.__native && __native.applySetting && __native.applySetting.apply(null, {js})"));
+        self.tell_setting(name, value);
         match name {
             "gapless" | "crossfade" | "quality" => self.apply_playback(cx),
             "accent" | "amoled" | "theme" => {

@@ -20,6 +20,7 @@ pub mod sheet;
 pub mod parts;
 pub mod sidebar;
 pub mod timer;
+pub mod volume;
 
 use crate::Root;
 use crate::nav::Tab;

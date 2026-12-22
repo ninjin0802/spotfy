@@ -5,7 +5,7 @@ use crate::ui::parts::{cover, fmt_time};
 use gpui::{Bounds, ClickEvent, Context, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, canvas, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, rgba};
 
 /// 押した位置を、シークの線の上の割合（0〜1）にする
-fn frac(b: Bounds<Pixels>, x: Pixels) -> f32 {
+pub fn frac(b: Bounds<Pixels>, x: Pixels) -> f32 {
     let w = f32::from(b.size.width);
     if w <= 0.0 { 0.0 } else { (f32::from(x - b.origin.x) / w).clamp(0.0, 1.0) }
 }
@@ -77,6 +77,7 @@ pub fn player(root: &Root, size: gpui::Size<Pixels>, cx: &mut Context<Root>) -> 
                 .child(icon_btn("pl-device", "device", 20., if s.device.is_empty() { c.fg } else { c.accent }).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_sheet(crate::ui::sheet::Sheet::Devices, cx))))
                 .when(!s.device.is_empty(), |d| d.child(div().text_size(px(12.)).text_color(rgb(c.accent)).child(s.device.clone())))
                 .child(div().flex_1())
+                .children(crate::ui::volume::volume(root, "pl-volume", rgb(c.fg), cx).map(|d| d.w(px(180.)).mr_3()))
                 .child(icon_btn("pl-share", "share", 20., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.share(cx))))
                 .child(icon_btn("pl-queue", "queue", 20., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_sheet(crate::ui::sheet::Sheet::Queue, cx)))))).into_any_element() };
     let extras = div().w_full().max_w(px(560.)).px_4().pb(px(48.)).flex().flex_col().gap_4()

@@ -5,6 +5,33 @@
   // polyfill.js が fetch を包む前に、元の fetch を控えておく
   var fetch0 = window.fetch.bind(window);
   var settings = Object.assign({}, window.__macSettings || {});
+  // 音量バー：ページが入れた音量に、バーの分を掛けて鳴らす。ページにはページが入れた値だけを見せるので、
+  // クロスフェード・つなぎ目・広告のミュート（bridge.js）はバーを知らないまま動く
+  var proto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
+  var vol = proto && Object.getOwnPropertyDescriptor(proto, 'volume');
+  var asked = new WeakMap(), els = [], gain = 1;
+  var hold = function (el, v) {
+    if (!asked.has(el)) els.push(new WeakRef(el));
+    asked.set(el, v);
+    vol.set.call(el, v * gain);
+  };
+  var applyVolume = function () {
+    var v = parseFloat(settings.volume);
+    v = isNaN(v) ? 1 : Math.min(1, Math.max(0, v));
+    // 耳の感じ方に合わせて 3 乗。0 ちょうどだと WebKit が音を出す要素として止めるので、聞こえない大きさを残す
+    gain = Math.max(0.00001, v * v * v);
+    els = els.filter(function (r) { var el = r.deref(); if (el) hold(el, asked.get(el)); return !!el; });
+  };
+  if (vol) {
+    Object.defineProperty(proto, 'volume', { configurable: true, enumerable: true,
+      get: function () { return asked.has(this) ? asked.get(this) : vol.get.call(this); },
+      // 範囲の外は元の処理に投げさせる
+      set: function (v) { v = Number(v); if (v >= 0 && v <= 1) hold(this, v); else vol.set.call(this, v); } });
+    // 音量を入れずに鳴らす要素にも掛ける
+    var play0 = proto.play;
+    proto.play = function () { if (!asked.has(this)) hold(this, vol.get.call(this)); return play0.apply(this, arguments); };
+    applyVolume();
+  }
   // WebKit は鳴っているページを自分でコントロールセンターに出す（アプリからは止められない）。
   // そこで本物の mediaSession には、橋が知らせる曲の情報を入れ、操作は __mMedia（Android の通知と同じ入り口）へ渡す
   var ms = navigator.mediaSession;
@@ -43,9 +70,9 @@
     setPlaying: function (playing) { send({ type: 'playing', value: playing }); },
     setSetting: function (name, value) { settings[name] = value; send({ type: 'setting', name: name, value: value }); },
     // アプリの設定画面で変えた値を、送り返さずに受け取る
-    applySetting: function (name, value) { settings[name] = value; },
+    applySetting: function (name, value) { settings[name] = value; if (vol && name === 'volume') applyVolume(); },
     // 読み直したページは起動したときの値で始まるので、準備ができたら今の値を全部入れ直す
-    applySettings: function (all) { for (var k in all) settings[k] = all[k]; },
+    applySettings: function (all) { for (var k in all) settings[k] = all[k]; if (vol) applyVolume(); },
     getSetting: function (name, fallback) {
       if (name === 'deviceName') return window.__macDeviceName || fallback;
       return name in settings ? settings[name] : fallback;

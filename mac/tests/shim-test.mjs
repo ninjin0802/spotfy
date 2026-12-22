@@ -7,7 +7,15 @@ const root = new URL('../../', import.meta.url);
 const SHIM = fs.readFileSync(new URL('mac/src/shim.js', root), 'utf8');
 const POLYFILL = fs.readFileSync(new URL('app/src/main/assets/polyfill.js', root), 'utf8');
 
-function page({ fetchImpl } = {}) {
+// WebKit の再生要素の音量（0〜1 の外は投げる）
+const mediaElement = () => class HTMLMediaElement {
+  #v = 1;
+  get volume() { return this.#v; }
+  set volume(v) { v = Number(v); if (!Number.isFinite(v)) throw new TypeError('bad volume'); if (v < 0 || v > 1) throw new RangeError('IndexSizeError'); this.#v = v; }
+  play() { return Promise.resolve(this); }
+};
+
+function page({ fetchImpl, settings } = {}) {
   const posted = [], fetched = [];
   const handlers = {}, positions = [], set = [];
   const nativeSession = { native: true, handlers, positions, set, metadata: null, playbackState: 'none',
@@ -16,14 +24,17 @@ function page({ fetchImpl } = {}) {
   const calls = [];
   const navigator = {};
   Object.defineProperty(navigator, 'mediaSession', { get: () => nativeSession, configurable: true });
+  const HTMLMediaElement = mediaElement();
+  // 実際に鳴る音量（shim が包む前の読み方）
+  const real = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume').get;
   const window = {
-    navigator, Response, Headers, Request, console, JSON, Promise, URL,
+    HTMLMediaElement, navigator, Response, Headers, Request, console, JSON, Promise, URL,
     webkit: { messageHandlers: { spotfy: { postMessage: (m) => posted.push(JSON.parse(m)) } } },
     fetch: (url, init) => { fetched.push({ url: String(url), init }); return fetchImpl ? fetchImpl(url, init) : Promise.resolve(new Response('{"ok":1}', { status: 200, headers: { 'content-type': 'application/json' } })); },
     WebSocket: class { addEventListener() {} },
     MediaMetadata: class { constructor(init) { Object.assign(this, init); } },
     __mMedia: (...a) => calls.push(a),
-    __macSettings: { adblock: 'false' },
+    __macSettings: { adblock: 'false', ...settings },
     __macDeviceName: 'テストの Mac',
   };
   window.window = window;
@@ -31,7 +42,7 @@ function page({ fetchImpl } = {}) {
   vm.runInContext(SHIM, window, { filename: 'shim.js' });
   const shimNative = window.__native;
   vm.runInContext(POLYFILL, window, { filename: 'polyfill.js' });
-  return { window, posted, fetched, shimNative, nativeSession, calls };
+  return { window, posted, fetched, shimNative, nativeSession, calls, audio: () => new HTMLMediaElement(), real: (el) => real.call(el) };
 }
 
 const URL_DEV = 'https://gew4-spclient.spotify.com/connect-state/v1/devices/hobs_abc';
@@ -127,6 +138,39 @@ const tests = {
     assert.equal(p.shimNative.getSetting('adblock', 'true'), 'false');
     assert.equal(p.shimNative.getSetting('crossfade', '0'), '9');
     assert.equal(p.posted.length, before, 'アプリへは送り返さない');
+  },
+  // 音量バー：実際の音量だけを変え、橋と Web Player には自分が入れた値が見える（クロスフェード・広告のミュートとぶつからない）
+  async volume_scales_every_element() {
+    const p = page({ settings: { volume: '0.5' } });
+    const a = p.audio(), b = p.audio();
+    a.volume = 0.8;
+    assert.equal(a.volume, 0.8);
+    assert.equal(p.real(a), 0.8 * 0.125);
+    await b.play();
+    assert.equal(b.volume, 1);
+    assert.equal(p.real(b), 0.125, '音量を入れずに鳴らした要素にも効く');
+    p.shimNative.applySetting('volume', '1');
+    assert.equal(p.real(a), 0.8);
+    assert.equal(p.real(b), 1);
+    p.shimNative.applySettings({ volume: '0' });
+    // 0 ちょうどにすると WebKit が音を出す要素として止めるので、聞こえない大きさを残す
+    const silent = (el) => p.real(el) > 0 && p.real(el) <= 0.00001;
+    assert.ok(silent(a));
+    assert.equal(a.volume, 0.8);
+    a.volume = 0.3;
+    assert.ok(silent(a), 'フェードの途中でも消えたまま');
+    a.volume = 0;
+    assert.equal(p.real(a), 0, 'ページが入れた 0 はそのまま');
+  },
+  async volume_odd_values() {
+    for (const v of [undefined, 'x', '', '7']) {
+      const p = page({ settings: v === undefined ? {} : { volume: v } });
+      const a = p.audio();
+      await a.play();
+      assert.equal(p.real(a), 1, String(v));
+      assert.throws(() => { a.volume = 1.5; }, { name: 'RangeError' });
+      assert.equal(a.volume, 1);
+    }
   },
   async webkit_session_actions() {
     const p = page();
