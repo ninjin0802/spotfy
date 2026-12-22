@@ -1,17 +1,24 @@
 // 移動の状態。タブごとにページを積み、戻る操作は Android と同じ順に閉じる（全画面プレーヤー → 検索の入力 → ページ → ホーム）
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Tab { #[default] Home, Search, Library }
+pub enum Tab { #[default] Home, Search, Library,
+    /// 見つける（Glass だけ）
+    Browse }
 
 impl Tab {
-    pub const ALL: [Tab; 3] = [Tab::Home, Tab::Search, Tab::Library];
+    /// 左の一覧に出す順
+    pub fn all(glass: bool) -> &'static [Tab] {
+        if glass { &[Tab::Home, Tab::Browse, Tab::Library, Tab::Search] } else { &[Tab::Home, Tab::Search, Tab::Library] }
+    }
     fn i(self) -> usize { self as usize }
 }
 
 #[derive(Debug, Default)]
 pub struct Nav {
     pub tab: Tab,
-    stacks: [Vec<String>; 3],
+    stacks: [Vec<String>; 4],
     pub player_open: bool,
+    /// Glass のプレーヤーの面（0 ジャケット・1 歌詞・2 キュー）
+    pub pane: u8,
     pub typing: bool,
 }
 
@@ -28,8 +35,13 @@ impl Nav {
         self.player_open = false;
         self.typing = false;
     }
+    /// 全画面プレーヤーを、ジャケットの面で開く
+    pub fn open_player(&mut self) { self.player_open = true; self.pane = 0; }
+    /// Classic には「見つける」が無いので、開いていたらホームへ
+    pub fn leave_browse(&mut self) { if self.tab == Tab::Browse { self.select(Tab::Home); } }
     /// 戻れたら true
     pub fn back(&mut self) -> bool {
+        if self.player_open && self.pane != 0 { self.pane = 0; return true; }
         if self.player_open { self.player_open = false; return true; }
         if self.stacks[self.tab.i()].pop().is_some() { return true; }
         if self.typing { self.typing = false; return true; }
@@ -53,6 +65,33 @@ mod tests {
         n.open("b");
         n.select(Tab::Home);
         assert_eq!(n.top(), None);
+    }
+
+    #[test]
+    fn leaving_glass_leaves_browse() {
+        let mut n = Nav::default();
+        n.select(Tab::Browse);
+        n.open("a");
+        n.leave_browse();
+        assert_eq!((n.tab, n.top()), (Tab::Home, None));
+        n.select(Tab::Library);
+        n.leave_browse();
+        assert_eq!(n.tab, Tab::Library, "ほかのタブはそのまま");
+        assert!(!Tab::all(false).contains(&Tab::Browse) && Tab::all(true).contains(&Tab::Browse));
+    }
+
+    #[test]
+    fn back_closes_pane_first() {
+        let mut n = Nav::default();
+        n.open_player();
+        n.pane = 2;
+        assert!(n.back() && n.player_open && n.pane == 0);
+        assert!(n.back() && !n.player_open);
+        n.open_player();
+        n.pane = 1;
+        n.open("a");
+        n.open_player();
+        assert_eq!(n.pane, 0, "閉じて開き直したらジャケットから");
     }
 
     #[test]

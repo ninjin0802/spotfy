@@ -35,7 +35,6 @@ pub fn bind_keys(cx: &mut App) {
 
 pub struct TextInput {
     pub placeholder_color: Hsla,
-    pub cursor_color: Hsla,
     /// 文字を真ん中に寄せる（作成のシートの名前）
     pub center: bool,
     focus_handle: FocusHandle,
@@ -54,7 +53,7 @@ impl EventEmitter<Changed> for TextInput {}
 impl TextInput {
     pub fn new(placeholder: &str, cx: &mut Context<Self>) -> Self {
         TextInput {
-            placeholder_color: gpui::rgb(0x6A6A6A).into(), cursor_color: gpui::white(), center: false,
+            placeholder_color: gpui::rgb(0x6A6A6A).into(), center: false,
             focus_handle: cx.focus_handle(), content: "".into(), placeholder: SharedString::from(placeholder.to_string()),
             selected_range: 0..0, selection_reversed: false, marked_range: None, last_layout: None, last_bounds: None, is_selecting: false,
         }
@@ -597,7 +596,7 @@ impl Element for TextElement {
                         point(bounds.left() + cursor_pos, bounds.top()),
                         size(px(2.), bounds.bottom() - bounds.top()),
                     ),
-                    self.input.read(cx).cursor_color,
+                    style.color,
                 )),
             )
         } else {

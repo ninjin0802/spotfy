@@ -1,4 +1,4 @@
-// 設定（Android の SettingsScreen と同じ並び。Glass のテーマの切り替えは段階 4 で出す）
+// 設定（Android の SettingsScreen と同じ並び）
 use crate::Root;
 use crate::i18n::tr;
 use crate::icons::icon;
@@ -45,6 +45,18 @@ pub fn settings(root: &Root, page: &str, cx: &mut Context<Root>) -> AnyElement {
             rows.push(row("logout", tr("ログアウト", "Log out"), tr("このアプリからログアウトします", "Log out of this app"), c, |this, cx| this.logout(cx), cx));
         }
         "look" => {
+            rows.push(section(tr("テーマ", "Theme"), c));
+            rows.push(div().px_4().py_3().flex().gap_2().children([("classic", "Classic"), ("glass", "Glass")].map(|(key, label)| {
+                crate::ui::parts::chip(key, label, c.glass == (key == "glass"), c).on_click(cx.listener(move |this, _, _, cx| this.set_setting("theme", key, cx)))
+            })).into_any_element());
+            rows.push(div().px_4().text_size(px(13.)).text_color(rgb(c.sub)).child(if c.glass {
+                tr("Apple Music のような見た目。背景は Mac のライト／ダークに合わせます", "Looks like Apple Music. Follows your Mac's light/dark setting")
+            } else { tr("いままでの見た目", "The original look") }).into_any_element());
+        }
+        _ => {}
+    }
+    match page {
+        "look" if !c.glass => {
             rows.push(section(tr("テーマカラー", "Theme color"), c));
             let now = get("accent", "green");
             let dots = ACCENTS.iter().map(|(key, color)| {
@@ -69,7 +81,7 @@ pub fn settings(root: &Root, page: &str, cx: &mut Context<Root>) -> AnyElement {
                 rows.push(switch(name, t, d, get(name, "true") == "true", c, cx));
             }
             let xf = crossfade_value(&get("crossfade", "0"));
-            rows.push(div().id("xf").px_4().py(px(10.)).flex().items_center().cursor_pointer()
+            rows.push(card(c).id("xf").px_4().py(px(10.)).flex().items_center().cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| { let v = if xf > 0 { "0".to_string() } else { this.xf_last.to_string() }; this.set_setting("crossfade", &v, cx); }))
                 .child(texts(tr("クロスフェード", "Crossfade"), tr("曲と曲のあいだを指定した秒数でフェードさせる", "Fades between songs over the seconds you choose"), c.fg, c.sub))
                 .child(toggle(xf > 0, c)).into_any_element());
@@ -115,10 +127,11 @@ pub fn settings(root: &Root, page: &str, cx: &mut Context<Root>) -> AnyElement {
                 .child(div().mt_3().px_6().text_color(rgb(c.sub)).text_size(px(13.)).child(tr("Spotify Web Player を、公式アプリのような操作感で", "The Spotify Web Player, with the feel of the official app")))
                 .into_any_element());
         }
+        "look" | "account" => {}
         _ => {
             for (key, t, d) in [
                 ("account", tr("アカウント", "Account"), root.user_name()),
-                ("look", tr("コンテンツと表示", "Content and display"), tr("テーマカラー・背景", "Theme color, background").into()),
+                ("look", tr("コンテンツと表示", "Content and display"), tr("テーマ・テーマカラー・背景", "Theme, theme color, background").into()),
                 ("playback", tr("再生", "Playback"), tr("バックグラウンド再生・広告抑制・クロスフェード", "Background playback, ad handling, crossfade").into()),
                 ("quality", tr("メディアの音質", "Media quality"), tr("ストリーミングの音質", "Streaming quality").into()),
                 ("language", tr("言語", "Language"), languages().iter().find(|l| l.0 == get("lang", "")).map_or("", |l| l.1).into()),
@@ -129,7 +142,7 @@ pub fn settings(root: &Root, page: &str, cx: &mut Context<Root>) -> AnyElement {
             rows.push(row("about", tr("このアプリについて", "About this app"), tr("Spotify Web Player を使った非公式のアプリです。曲は Mac に保存しません", "An unofficial app built on the Spotify Web Player. Nothing is saved to your Mac"), c, |this, cx| this.open_settings("about", cx), cx));
         }
     }
-    div().size_full().flex().flex_col().bg(rgb(c.bg))
+    div().size_full().flex().flex_col().bg(rgb(c.grouped().0))
         .child(div().h(px(56.)).px_1().flex().items_center().flex_none()
             .child(div().id("settings-back").size(px(40.)).flex().items_center().justify_center().cursor_pointer()
                 .on_click(cx.listener(|this, _, window, cx| this.go_back(window, cx)))
@@ -140,7 +153,13 @@ pub fn settings(root: &Root, page: &str, cx: &mut Context<Root>) -> AnyElement {
 }
 
 fn section(t: &'static str, c: Colors) -> AnyElement {
+    if c.glass { return div().pl(px(32.)).pt_6().pb(px(6.)).text_size(px(13.)).text_color(rgb(c.sub)).child(t).into_any_element(); }
     div().pl_4().pt(px(20.)).pb_1().text_size(px(15.)).font_weight(FontWeight::BOLD).text_color(rgb(c.fg)).child(t).into_any_element()
+}
+
+/// 1 行の入れ物。Glass は角の丸いカード（iOS の設定と同じ）
+fn card(c: Colors) -> gpui::Div {
+    if c.glass { div().mx_4().my_1().rounded(px(12.)).bg(rgb(c.grouped().1)) } else { div().w_full() }
 }
 
 fn texts(t: &str, d: &str, fg: u32, sub: u32) -> gpui::Div {
@@ -150,18 +169,19 @@ fn texts(t: &str, d: &str, fg: u32, sub: u32) -> gpui::Div {
 }
 
 fn row(id: &'static str, t: &str, d: &str, c: Colors, f: impl Fn(&mut Root, &mut Context<Root>) + 'static, cx: &mut Context<Root>) -> AnyElement {
-    div().id(SharedString::from(format!("set-{id}"))).w_full().px_4().py_3().cursor_pointer().hover(|s| s.bg(rgba(0xFFFFFF0D)))
+    card(c).id(SharedString::from(format!("set-{id}"))).px_4().py_3().flex().items_center().cursor_pointer().hover(|s| if c.glass { s } else { s.bg(c.hover()) })
         .on_click(cx.listener(move |this, _, _, cx| f(this, cx)))
-        .child(texts(t, d, c.fg, c.sub)).into_any_element()
+        .child(texts(t, d, c.fg, c.sub))
+        .when(c.glass, |e| e.child(icon("glass/chevron").size(px(14.)).text_color(rgb(c.sub)))).into_any_element()
 }
 
 fn toggle(on: bool, c: Colors) -> gpui::Div {
-    div().w(px(40.)).h(px(24.)).rounded_full().p(px(2.)).flex().bg(rgb(if on { c.accent } else { c.surface2 })).when(on, |d| d.justify_end())
-        .child(div().size(px(20.)).rounded_full().bg(rgb(c.fg)))
+    div().w(px(40.)).h(px(24.)).rounded_full().p(px(2.)).flex().bg(rgb(if !on { c.surface2 } else if c.glass { 0x34C759 } else { c.accent })).when(on, |d| d.justify_end())
+        .child(div().size(px(20.)).rounded_full().bg(rgb(0xFFFFFF)))
 }
 
 fn switch(name: &'static str, t: &str, d: &str, on: bool, c: Colors, cx: &mut Context<Root>) -> AnyElement {
-    div().id(SharedString::from(format!("sw-{name}"))).w_full().px_4().py(px(10.)).flex().items_center().gap_3().cursor_pointer()
+    card(c).id(SharedString::from(format!("sw-{name}"))).px_4().py(px(10.)).flex().items_center().gap_3().cursor_pointer()
         .on_click(cx.listener(move |this, _, _, cx| this.set_setting(name, if on { "false" } else { "true" }, cx)))
         .child(texts(t, d, c.fg, c.sub)).child(toggle(on, c)).into_any_element()
 }
@@ -170,11 +190,11 @@ fn switch(name: &'static str, t: &str, d: &str, on: bool, c: Colors, cx: &mut Co
 fn radio(id: &'static str, t: &str, d: &str, selected: bool, enabled: bool, c: Colors, f: impl Fn(&mut Root, &mut Context<Root>) + 'static, cx: &mut Context<Root>) -> AnyElement {
     let (fg, sub) = if !enabled { (c.fg << 8 | 0x66, c.sub << 8 | 0x55) } else { ((if selected { c.accent } else { c.fg }) << 8 | 0xFF, c.sub << 8 | 0xFF) };
     let mark = if selected {
-        div().size(px(22.)).rounded_full().bg(rgb(c.accent)).flex().items_center().justify_center().child(div().size(px(9.)).rounded_full().bg(rgb(c.bg)))
+        div().size(px(22.)).rounded_full().bg(rgb(c.accent)).flex().items_center().justify_center().child(div().size(px(9.)).rounded_full().bg(rgb(if c.glass { c.on_accent } else { c.bg })))
     } else {
         div().size(px(22.)).rounded_full().border_2().border_color(rgb(0x7C7C7C))
     };
-    div().id(SharedString::from(format!("radio-{id}"))).w_full().px_4().py(px(10.)).flex().items_center().gap_3()
+    card(c).id(SharedString::from(format!("radio-{id}"))).px_4().py(px(10.)).flex().items_center().gap_3()
         .when(enabled, |d| d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| f(this, cx))))
         .child(div().flex_1().min_w_0().flex().flex_col()
             .child(div().text_size(px(16.)).text_color(rgba(fg)).child(t.to_string()))

@@ -12,10 +12,17 @@ const FILTERS: [(&str, &str, &str); 6] = [("", "すべて", "All"), ("track", "�
 pub fn search(root: &Root, cx: &mut Context<Root>) -> AnyElement {
     if root.nav.typing { return typing(root, cx); }
     let c = root.colors;
-    let field = div().id("search-field").mx_4().h(px(46.)).rounded(px(6.)).bg(rgb(c.fg)).px_3().flex().items_center().gap(px(10.)).cursor_pointer()
+    let field = div().id("search-field").mx_4().h(px(if c.glass { 40. } else { 46. })).rounded(px(if c.glass { 12. } else { 6. })).bg(rgb(if c.glass { c.surface2 } else { c.fg })).px_3().flex().items_center().gap(px(10.)).cursor_pointer()
         .on_click(cx.listener(|this, _, window, cx| this.start_typing(window, cx)))
-        .child(icon("search").size(px(24.)).text_color(rgb(c.on_accent)))
-        .child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).text_color(rgb(0x6A6A6A)).child(tr("何を聴きたいですか？", "What do you want to listen to?")));
+        .child(icon("search").size(px(if c.glass { 20. } else { 24. })).text_color(rgb(if c.glass { c.sub } else { c.on_accent })))
+        .child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).text_color(rgb(if c.glass { c.sub } else { 0x6A6A6A })).child(tr("何を聴きたいですか？", "What do you want to listen to?")));
+    if c.glass {
+        return div().id("search").size_full().overflow_y_scroll().pb(px(40.))
+            .child(super::glass::title(tr("検索", "Search"), None))
+            .child(field)
+            .when(!root.browse.is_empty(), |d| d.child(super::glass::section_title(tr("カテゴリーをブラウズ", "Browse Categories"), c)).child(super::glass::genre_tiles(&root.browse, c, cx)))
+            .into_any_element();
+    }
     // shortcut: ジャケットを 25° 回すのは gpui の img ではできないので、回さずに右下へはみ出させる
     let tiles: Vec<_> = root.browse.chunks(2).map(|row| {
         let cells: Vec<_> = row.iter().map(|t| tile(t, c, cx)).collect();

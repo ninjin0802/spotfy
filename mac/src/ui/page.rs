@@ -35,7 +35,7 @@ fn top_bar(root: &Root, title: Option<&str>, cx: &mut Context<Root>) -> AnyEleme
         .when(title.is_some(), |d| d.bg(rgb(c.surface)))
         .child(div().id("page-back").size(px(40.)).rounded_full().bg(rgba(0x00000066)).flex().items_center().justify_center().cursor_pointer()
             .on_click(cx.listener(|this, _, _, cx| { this.nav.back(); cx.notify(); }))
-            .child(icon("back").size(px(24.)).text_color(rgb(c.fg))))
+            .child(icon("back").size(px(24.)).text_color(rgb(0xFFFFFF))))
         .when_some(title, |d, t| d.child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).truncate().child(t.to_string())))
         .into_any_element()
 }
@@ -82,8 +82,7 @@ fn actions(root: &Root, p: &Page, cx: &mut Context<Root>) -> AnyElement {
     let play_uri = p.uri.clone();
     div().flex().items_center().gap_4().px_4().py_3()
         .when_some(follow, |d, f| d.child(div().id("follow-wrap").on_click(cx.listener(move |this, _, _, cx| {
-            let u = uri.clone();
-            this.run(crate::api::follow(&this.bridge, &u, !saved), "follow", cx, move |this, _, _| this.pages.update(&u, |p| p.saved = !saved));
+            this.follow_page(&uri, !saved, cx);
         })).child(f)))
         .child(div().id("page-more").cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.open_menu(target.clone(), cx))).child(icon("more").size(px(24.)).text_color(rgb(c.sub))))
         .child(div().flex_1())

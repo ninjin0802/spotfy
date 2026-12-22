@@ -1,6 +1,7 @@
 pub mod create;
 pub mod devices;
 pub mod drawer;
+pub mod glass;
 pub mod home;
 pub mod input;
 pub mod library;
@@ -33,9 +34,13 @@ pub fn content(root: &Root, cx: &mut Context<Root>) -> AnyElement {
     if root.nav.top() == Some("app:recents") { return recents::recents(root, cx); }
     if root.nav.top() == Some("app:news") { return recents::whats_new(root, cx); }
     if let Some(page) = root.nav.top().and_then(|u| u.strip_prefix("app:settings")) { return settings::settings(root, page.trim_start_matches(':'), cx); }
-    if let Some(uri) = root.nav.top() { let uri = uri.to_string(); return page::page(root, &uri, cx); }
+    if let Some(uri) = root.nav.top() { let uri = uri.to_string();
+        if root.colors.glass && uri.split(':').nth(1) != Some("genre") { return glass::page(root, &uri, cx); }
+        return page::page(root, &uri, cx);
+    }
     if root.nav.tab == Tab::Home { return home::home(root, cx); }
-    if root.nav.tab == Tab::Library { return library::library(root, cx); }
+    if root.nav.tab == Tab::Library { return if root.colors.glass { glass::library(root, cx) } else { library::library(root, cx) }; }
+    if root.nav.tab == Tab::Browse { return glass::browse(root, cx); }
     search::search(root, cx)
 }
 

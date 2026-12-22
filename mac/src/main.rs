@@ -55,6 +55,10 @@ actions!(spotfy, [Quit, HideApp, TogglePlay, Back, Find, OpenSettings, Undo, Red
 pub(crate) struct Root {
     log: Arc<Log>,
     pub(crate) colors: theme::Colors,
+    /// Mac がライトの見た目か（Glass だけが合わせる）
+    light: bool,
+    /// 窓の後ろをぼかしているか（Glass の左の一覧と下の帯）
+    blurred: bool,
     focus: FocusHandle,
     web: Web,
     pub(crate) bridge: Arc<Bridge>,
@@ -181,7 +185,10 @@ impl Root {
             cx.background_executor().timer(Duration::from_millis(250)).await;
             if this.update(cx, |this, cx| if this.state.as_ref().is_some_and(|s| s.playing) { cx.notify(); }).is_err() { break; }
         });
-        let colors = theme::classic(&store.get("accent", "green"), store.get("amoled", "false") == "true");
+        let light = is_light(window.appearance());
+        let colors = pick_colors(&store, light);
+        icons::set_glass(colors.glass);
+        cx.observe_window_appearance(window, |this, window, cx| { this.light = is_light(window.appearance()); this.colors = pick_colors(&this.store, this.light); cx.notify(); }).detach();
         // 窓を閉じても終わらず、アプリを隠すだけ（Dock のアイコンで戻る）。background がオフなら一時停止する
         let background = Rc::new(std::cell::Cell::new(store.get("background", "true") != "false"));
         let (b, l, bg) = (bridge.clone(), log.clone(), background.clone());
@@ -202,7 +209,7 @@ impl Root {
         cx.observe(&create_input, |_, _, cx| cx.notify()).detach();
         let lib_input = cx.new(|cx| ui::input::TextInput::new(tr("マイライブラリを検索", "Search Your Library"), cx));
         cx.subscribe(&lib_input, |this, input, _: &ui::input::Changed, cx| { this.lib.query = Some(input.read(cx).text().to_string()); cx.notify(); }).detach();
-        Root { log, colors, focus, web, bridge, logged_in: None, ready: false, host: String::new(), state, nav: Nav::default(),
+        Root { log, colors, light, blurred: false, focus, web, bridge, logged_in: None, ready: false, host: String::new(), state, nav: Nav::default(),
             home: cached(&store, "home").map(|v| HomeFeed::parse(&v)),
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
@@ -336,7 +343,24 @@ impl Root {
 
     pub(crate) fn select(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.nav.select(tab);
+        if tab == Tab::Browse && self.ready { self.run(api::whats_new(&self.bridge, "music"), "news:music", cx, |this, l, _| { this.news.insert("music", l); }); }
         cx.notify();
+    }
+
+    /// ページを全部再生（Glass の「再生」「シャッフル」）。シャッフルの切り替えに失敗しても、再生はする
+    pub(crate) fn play_all(&mut self, uri: &str, shuffle: bool, cx: &mut Context<Self>) {
+        let Some((target, track)) = self.pages.peek(uri).and_then(model::play_target) else { return };
+        let bridge = self.bridge.clone();
+        self.run(async move {
+            let _ = api::shuffle(&bridge, shuffle).await;
+            api::play(&bridge, &target, track.as_deref()).await
+        }, "play", cx, |_, _, _| {});
+    }
+
+    /// ページのライブラリへの出し入れ（アーティストはフォロー）
+    pub(crate) fn follow_page(&mut self, uri: &str, on: bool, cx: &mut Context<Self>) {
+        let u = uri.to_string();
+        self.run(api::follow(&self.bridge, uri, on), "follow", cx, move |this, _, _| this.pages.update(&u, |p| p.saved = on));
     }
 
     /// 再生／一時停止。表示を先に替える（失敗しても、次に橋から来る状態で正しくなる）
@@ -443,7 +467,9 @@ impl Root {
         if self.nav.player_open && std::mem::take(&mut self.lyrics_open) { cx.notify(); return; }
         let lib_query = !self.nav.player_open && self.nav.tab == Tab::Library && self.nav.top().is_none() && self.lib.query.take().is_some();
         let page = !self.nav.player_open && self.nav.top().is_some();
-        if lib_query || self.nav.back() {
+        // Glass のライブラリで開いた種類の一覧も、ホームへ戻る前に閉じる
+        let kind = self.colors.glass && !self.nav.player_open && self.nav.tab == Tab::Library && self.nav.top().is_none() && self.lib.filter.take().is_some();
+        if lib_query || kind || self.nav.back() {
             // shortcut: ページのスクロールはひとつを使い回すので、戻ったら一番上から。前の位置を戻すならページごとに覚える
             if page { self.page_scroll.set_offset(gpui::Point::default()); }
             window.focus(&self.focus, cx);
@@ -705,7 +731,12 @@ impl Root {
         self.web.eval(&format!("window.__native && __native.applySetting && __native.applySetting.apply(null, {js})"));
         match name {
             "gapless" | "crossfade" | "quality" => self.apply_playback(cx),
-            "accent" | "amoled" => self.colors = theme::classic(&self.setting("accent", "green"), self.setting("amoled", "false") == "true"),
+            "accent" | "amoled" | "theme" => {
+                self.colors = pick_colors(&self.store, self.light);
+                icons::set_glass(self.colors.glass);
+                // Glass のホームには絞り込みが無く、Classic には「見つける」が無い
+                if self.colors.glass { self.facet.clear(); } else { self.nav.leave_browse(); }
+            }
             "lang" => i18n::set_lang(value),
             "background" => self.background.set(value != "false"),
             _ => {}
@@ -904,6 +935,12 @@ impl Root {
 
 }
 
+fn is_light(a: gpui::WindowAppearance) -> bool { matches!(a, gpui::WindowAppearance::Light | gpui::WindowAppearance::VibrantLight) }
+
+fn pick_colors(store: &Store, light: bool) -> theme::Colors {
+    theme::choose(&store.get("theme", "classic"), &store.get("accent", "green"), store.get("amoled", "false") == "true", light)
+}
+
 fn cached(store: &Store, key: &str) -> Option<serde_json::Value> {
     store.cache_get(key).and_then(|j| serde_json::from_str(&j).ok())
 }
@@ -918,6 +955,11 @@ impl Render for Root {
             if self.sheet == Some(ui::sheet::Sheet::Queue) && self.queue_for != uri { self.load_queue(cx); }
         }
         self.want_feed(cx);
+        // Glass のホームの「あなたへのおすすめ」は、カードの地にジャケットの色を使う
+        if self.colors.glass && self.nav.tab == Tab::Home && self.nav.top().is_none() {
+            let urls: Vec<String> = self.home.iter().flat_map(|h| &h.shortcuts).map(|s| s.image.clone()).collect();
+            for u in urls { self.want_art(&u, cx); }
+        }
         // ログインしていないあいだは WebView を窓いっぱいに出し、ログインできたら 1×1 にして隠す
         let web = if web_hidden(self.logged_in, &self.host) {
             div().absolute().top_0().left_0().size(px(1.)).child(self.web.view.clone())
@@ -925,7 +967,13 @@ impl Render for Root {
             div().absolute().top_0().left_0().size_full().child(self.web.view.clone())
         };
         let c = self.colors;
-        div().size_full().relative().flex().flex_col().bg(rgb(c.bg)).text_color(rgb(c.fg))
+        if self.blurred != c.glass {
+            self.blurred = c.glass;
+            let to = if c.glass { gpui::WindowBackgroundAppearance::Blurred } else { gpui::WindowBackgroundAppearance::Opaque };
+            // 描いている途中では切り替えない
+            window.defer(cx, move |window, _| window.set_background_appearance(to));
+        }
+        div().size_full().relative().flex().flex_col().when(!c.glass, |d| d.bg(rgb(c.bg))).text_color(rgb(c.fg))
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &TogglePlay, _, cx| this.toggle_play(cx)))
             .on_action(cx.listener(|this, _: &Back, window, cx| this.go_back(window, cx)))
@@ -934,7 +982,7 @@ impl Render for Root {
             .on_mouse_down(gpui::MouseButton::Navigate(gpui::NavigationDirection::Back), cx.listener(|this, _, window, cx| this.go_back(window, cx)))
             .child(div().flex_1().min_h_0().flex()
                 .child(ui::sidebar::sidebar(self, cx))
-                .child(div().flex_1().min_w_0().h_full().child(ui::content(self, cx))))
+                .child(div().flex_1().min_w_0().h_full().bg(rgb(c.bg)).child(ui::content(self, cx))))
             .child(ui::mini_player::mini_player(self, cx))
             .when(self.nav.player_open, |d| d.child(div().absolute().inset_0().child(ui::player::player(self, window.viewport_size().height, cx))))
             .when(self.drawer_open, |d| d.child(ui::drawer::drawer(self, cx)))

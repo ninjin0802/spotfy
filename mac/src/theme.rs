@@ -1,4 +1,5 @@
-// 色。名前と値は Android の Theme.kt と同じ（段階 1 は Classic だけ）
+// 色。名前と値は Android の Theme.kt と同じ
+use gpui::{Rgba, rgb, rgba};
 
 pub const ACCENTS: [(&str, u32); 9] = [
     ("green", 0x1ED760), ("blue", 0x509BF5), ("purple", 0xAF7AF6), ("pink", 0xF573A0), ("orange", 0xFF9E3D),
@@ -16,17 +17,59 @@ pub struct Colors {
     pub surface: u32,
     pub surface2: u32,
     pub card2: u32,
+    /// Glass（Apple Music の見た目）か。light は Glass で Mac がライトのとき
+    pub glass: bool,
+    pub light: bool,
+}
+
+impl Colors {
+    /// マウスを乗せた行
+    pub fn hover(&self) -> Rgba { rgba(self.fg << 8 | 0x0D) }
+    /// 行のあいだの細い線
+    pub fn hairline(&self) -> Rgba { rgba(self.fg << 8 | 0x1F) }
+    /// 左の一覧と下の帯の地。Glass は窓の後ろが透ける（後ろが何色でも文字が読めるよう、Android の 60% より濃くする）
+    pub fn panel(&self) -> Rgba {
+        if !self.glass { rgb(self.bg) } else if self.light { rgba(0xFFFFFFCC) } else { rgba(0x1C1C1ECC) }
+    }
+    /// 設定の画面の地と、その上のカード
+    pub fn grouped(&self) -> (u32, u32) { if self.light { (0xF2F2F7, 0xFFFFFF) } else { (self.bg, self.surface) } }
+}
+
+/// 設定の theme と、Mac がライトかどうかから色を決める。知らない theme は Classic（いつも暗い）
+pub fn choose(theme: &str, accent: &str, amoled: bool, light: bool) -> Colors {
+    if theme == "glass" { glass(light) } else { classic(accent, amoled) }
+}
+
+pub fn glass(light: bool) -> Colors {
+    let base = Colors { accent: 0xFA2D48, on_accent: 0xFFFFFF, glass: true, light, ..classic("", true) };
+    if light { Colors { bg: 0xFFFFFF, fg: 0x000000, sub: 0x8A8A8E, surface: 0xF2F2F7, surface2: 0xE5E5EA, card2: 0xE5E5EA, ..base } }
+    else { Colors { sub: 0x98989F, surface: 0x1C1C1E, surface2: 0x2C2C2E, card2: 0x2C2C2E, ..base } }
 }
 
 /// 知らないアクセントの名前は緑にする
 pub fn classic(accent: &str, amoled: bool) -> Colors {
     let accent = ACCENTS.iter().find(|(n, _)| *n == accent).unwrap_or(&ACCENTS[0]).1;
-    Colors { bg: if amoled { 0x000000 } else { 0x121212 }, fg: 0xFFFFFF, sub: 0xB3B3B3, accent, on_accent: 0x000000, surface: 0x242424, surface2: 0x3A3A3A, card2: 0x2A2A2A }
+    Colors { bg: if amoled { 0x000000 } else { 0x121212 }, fg: 0xFFFFFF, sub: 0xB3B3B3, accent, on_accent: 0x000000, surface: 0x242424, surface2: 0x3A3A3A, card2: 0x2A2A2A, glass: false, light: false }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn choose_colors() {
+        let d = choose("glass", "blue", true, false);
+        assert_eq!((d.bg, d.fg, d.sub, d.surface, d.surface2, d.card2), (0x000000, 0xFFFFFF, 0x98989F, 0x1C1C1E, 0x2C2C2E, 0x2C2C2E));
+        assert_eq!((d.accent, d.on_accent, d.glass, d.light), (0xFA2D48, 0xFFFFFF, true, false));
+        let l = choose("glass", "blue", true, true);
+        assert_eq!((l.bg, l.fg, l.sub, l.surface, l.surface2, l.card2), (0xFFFFFF, 0x000000, 0x8A8A8E, 0xF2F2F7, 0xE5E5EA, 0xE5E5EA));
+        assert_eq!((l.accent, l.light), (0xFA2D48, true));
+        // Classic と知らない名前は、Mac がライトでも暗いまま
+        for t in ["classic", "nope"] {
+            let c = choose(t, "blue", true, true);
+            assert_eq!((c.bg, c.accent, c.glass, c.light), (0x000000, 0x509BF5, false, false), "{t}");
+        }
+    }
 
     #[test]
     fn classic_colors() {

@@ -44,6 +44,10 @@ pub fn home(root: &Root, cx: &mut Context<Root>) -> AnyElement {
         None if failed => placeholder(tr("読み込めませんでした", "Couldn't load"), c),
         None => loading_dots(c, 300.),
     };
+    if c.glass {
+        // Glass（Apple Music）には絞り込みが無い
+        return div().id("home-scroll").size_full().overflow_y_scroll().pb(px(40.)).child(super::glass::title(tr("ホーム", "Home"), None)).child(body).into_any_element();
+    }
     div().size_full().flex().flex_col().child(header)
         .child(div().id("home-scroll").flex_1().min_h_0().overflow_y_scroll().pb(px(170.)).child(body))
         .into_any_element()
@@ -61,6 +65,8 @@ fn feed_body(h: &HomeFeed, facet: &str, root: &Root, cx: &mut Context<Root>) -> 
                 .child(div().pr_2().text_size(px(13.)).font_weight(FontWeight::BOLD).line_clamp(2).child(card.title.clone()))
         }))
     });
+    let top = if !c.glass { div().flex().flex_col().gap_2().px_4().children(shortcuts).into_any_element() }
+        else if h.shortcuts.is_empty() { div().into_any_element() } else { super::glass::picks(&h.shortcuts, root, cx) };
     let headline = if facet == PODCAST_FOLLOW { Some(tr("最新エピソード", "New episodes")) }
         else if h.shelves.first().is_some_and(|s| s.feed && s.title.is_empty()) { Some(tr("最新リリース", "New releases")) } else { None };
     let empty = h.empty_podcasts.then(|| {
@@ -81,13 +87,13 @@ fn feed_body(h: &HomeFeed, facet: &str, root: &Root, cx: &mut Context<Root>) -> 
                 .on_click(cx.listener(|this, _, _, cx| this.select(crate::nav::Tab::Search, cx))).child("+"))
     });
     div().flex().flex_col()
-        .child(div().flex().flex_col().gap_2().px_4().children(shortcuts))
+        .child(top)
         .when_some(headline, |d, t| d.child(div().px_4().mt_6().text_size(px(22.)).font_weight(FontWeight::BOLD).child(t)))
         .when_some(empty, |d, e| d.child(e))
         .when_some(shows, |d, s| d.child(s))
         .children(h.shelves.iter().enumerate().map(|(i, s)| {
             let key = format!("home-{facet}-{i}");
-            match s.items.first() { Some(card) if s.feed => feed_card(&key, card, &s.title, root, cx), _ => shelf_row(&key, s, c, cx) }
+            match s.items.first() { Some(card) if s.feed => feed_card(&key, card, &s.title, root, cx), _ if c.glass => super::glass::shelf(&key, s, c, cx), _ => shelf_row(&key, s, c, cx) }
         }))
         .into_any_element()
 }

@@ -237,9 +237,50 @@ pub fn page_method(uri: &str) -> (&'static str, Value) {
     (method, json!({"uri": uri}))
 }
 
+/// ページの「再生」で鳴らすもの（URI と、始める曲）。曲の無いアーティストとお気に入りは None
+pub fn play_target(p: &Page) -> Option<(String, Option<String>)> {
+    let first = p.tracks.first().map(|t| t.uri.clone());
+    if p.kind == "artist" { first.map(|t| (t, None)) }
+    else if p.uri.contains(":collection") { first.map(|t| (p.uri.clone(), Some(t))) }
+    else { Some((p.uri.clone(), None)) }
+}
+
+/// 曲の並びの下の「N曲、M分」
+pub fn songs_footer(p: &Page) -> String {
+    let (n, mins) = (p.tracks.len(), p.tracks.iter().map(|t| t.dur).sum::<u64>() / 60_000);
+    match (crate::i18n::is_ja(), mins > 0) {
+        (true, true) => format!("{n}曲、{mins}分"),
+        (false, true) => format!("{n} songs, {mins} minutes"),
+        (true, false) => format!("{n}曲"),
+        (false, false) => format!("{n} songs"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn play_target_cases() {
+        let t = |u: &str| Track { uri: u.into(), dur: 210_000, ..Default::default() };
+        let p = |kind: &str, uri: &str, tracks: Vec<Track>| Page { kind: kind.into(), uri: uri.into(), tracks, ..Default::default() };
+        assert_eq!(play_target(&p("artist", "ar", vec![t("a"), t("b")])), Some(("a".into(), None)));
+        assert_eq!(play_target(&p("artist", "ar", vec![])), None);
+        assert_eq!(play_target(&p("playlist", "spotify:collection:tracks", vec![t("a")])), Some(("spotify:collection:tracks".into(), Some("a".into()))));
+        assert_eq!(play_target(&p("playlist", "spotify:collection:tracks", vec![])), None);
+        assert_eq!(play_target(&p("album", "al", vec![])), Some(("al".into(), None)));
+    }
+
+    #[test]
+    fn songs_footer_cases() {
+        let t = |dur| Track { dur, ..Default::default() };
+        let long = Page { tracks: vec![t(210_000), t(230_000)], ..Default::default() };
+        let short = Page { tracks: vec![t(20_000), t(20_000)], ..Default::default() };
+        crate::i18n::set_lang_for_test(true);
+        assert_eq!((songs_footer(&long), songs_footer(&short)), ("2曲、7分".to_string(), "2曲".to_string()));
+        crate::i18n::set_lang_for_test(false);
+        assert_eq!((songs_footer(&long), songs_footer(&short)), ("2 songs, 7 minutes".to_string(), "2 songs".to_string()));
+    }
 
     #[test]
     fn recent_tolerates_missing() {

@@ -36,6 +36,9 @@ pub fn view(items: &[Card], filter: Option<&str>, sort: Sort, query: &str) -> Ve
     v
 }
 
+/// 「プレイリスト • 名前」の後ろだけ（区切りが無ければそのまま）
+pub fn short_sub(c: &Card) -> String { c.subtitle.split_once(" • ").map_or(c.subtitle.as_str(), |(_, b)| b).to_string() }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -53,6 +56,14 @@ mod tests {
             card("a", "Alpha", "アルバム • Amy", "album", false),
             card("s", "show", "ポッドキャスト • Bob", "show", false),
         ]
+    }
+
+    #[test]
+    fn short_sub_cases() {
+        let s = |sub| short_sub(&card("x", "x", sub, "playlist", false));
+        assert_eq!(s("プレイリスト • Zed"), "Zed");
+        assert_eq!(s("Zed"), "Zed");
+        assert_eq!(s(""), "");
     }
 
     #[test]

@@ -14,17 +14,18 @@ pub fn avatar(user: Option<&User>, size: f32) -> AnyElement {
     }.into_any_element()
 }
 
-fn item(id: &'static str, name: &'static str, label: &'static str, fg: u32, f: impl Fn(&mut Root, &mut Context<Root>) + 'static, cx: &mut Context<Root>) -> AnyElement {
-    div().id(id).flex().items_center().gap_4().px(px(20.)).py(px(14.)).cursor_pointer().hover(|s| s.bg(rgba(0xFFFFFF0D)))
+fn item(id: &'static str, name: &'static str, label: &'static str, c: crate::theme::Colors, f: impl Fn(&mut Root, &mut Context<Root>) + 'static, cx: &mut Context<Root>) -> AnyElement {
+    let hover = c.hover();
+    div().id(id).flex().items_center().gap_4().px(px(20.)).py(px(14.)).cursor_pointer().hover(|s| s.bg(hover))
         .on_click(cx.listener(move |this, _, _, cx| { this.drawer_open = false; f(this, cx); }))
-        .child(icon(name).size(px(26.)).text_color(rgb(fg)))
+        .child(icon(name).size(px(26.)).text_color(rgb(if c.glass { c.accent } else { c.fg })))
         .child(div().text_size(px(16.)).child(label)).into_any_element()
 }
 
 pub fn drawer(root: &Root, cx: &mut Context<Root>) -> AnyElement {
     let c = root.colors;
     let user = root.user.as_ref();
-    let card = div().mx_3().my_2().rounded(px(8.)).bg(rgb(0x2A2A2A))
+    let card = div().mx_3().my_2().rounded(px(8.)).bg(rgb(if c.glass { c.surface2 } else { 0x2A2A2A }))
         .child(div().id("drawer-profile").flex().items_center().gap_3().px(px(14.)).py_3().cursor_pointer()
             .on_click(cx.listener(|this, _, _, cx| { this.drawer_open = false; this.open_profile("", cx); }))
             .child(avatar(user, 52.))
@@ -34,11 +35,11 @@ pub fn drawer(root: &Root, cx: &mut Context<Root>) -> AnyElement {
     div().absolute().inset_0()
         .child(div().id("drawer-scrim").absolute().inset_0().occlude().bg(rgba(0x00000099))
             .on_click(cx.listener(|this, _, _, cx| { this.drawer_open = false; cx.notify(); })))
-        .child(div().id("drawer").absolute().top_0().left_0().h_full().w(px(310.)).pt_2().bg(rgb(0x1F1F1F)).text_color(rgb(c.fg))
+        .child(div().id("drawer").absolute().top_0().left_0().h_full().w(px(310.)).pt_2().bg(rgb(if c.glass { c.surface } else { 0x1F1F1F })).text_color(rgb(c.fg))
             .on_click(|_, _, cx| cx.stop_propagation())
             .child(card)
-            .child(item("drawer-recents", "drawer/history", tr("最近", "Recents"), c.fg, |this, cx| this.open_recents(cx), cx))
-            .child(item("drawer-news", "drawer/news", tr("あなたへのおすすめ新着", "What's new"), c.fg, |this, cx| { this.nav.open("app:news"); this.load_news("", cx); }, cx))
-            .child(item("drawer-settings", "gear", tr("設定とプライバシー", "Settings and privacy"), c.fg, |this, cx| this.open_settings("", cx), cx)))
+            .child(item("drawer-recents", "drawer/history", tr("最近", "Recents"), c, |this, cx| this.open_recents(cx), cx))
+            .child(item("drawer-news", "drawer/news", tr("あなたへのおすすめ新着", "What's new"), c, |this, cx| { this.nav.open("app:news"); this.load_news("", cx); }, cx))
+            .child(item("drawer-settings", "gear", tr("設定とプライバシー", "Settings and privacy"), c, |this, cx| this.open_settings("", cx), cx)))
         .into_any_element()
 }
