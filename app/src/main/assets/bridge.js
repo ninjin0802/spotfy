@@ -1051,7 +1051,7 @@
   // 1 台目の位置合わせを始めからやり直す。grace：2 台目が鳴り始めるまで、止まったと見なさない時間
   function seamRestartAlign(grace) {
     var now = Date.now();
-    seam.startAt = now; seam.seekedAt = 0; seam.seeks = 0; seam.e2Last = -1; seam.e2StillAt = now + grace; seam.elLast = -1;
+    seam.startAt = now; seam.seekedAt = 0; seam.slowLogged = false; seam.seeks = 0; seam.e2Last = -1; seam.e2StillAt = now + grace; seam.elLast = -1;
   }
   // 次の曲を読み込む 2 台目の再生器。1 台目と同じ部品で作り、鍵の仕組みだけ別に持つ
   function seamNewPlayer(tp) {
@@ -1221,6 +1221,11 @@
   function seamHandoff(el) {
     var e2 = seamE2();
     if (!e2) return seamDrop('lost');
+    // 1 台目が鳴り始めないときは、理由を残す（Mac で、広告のあと止まったままになったことがある）
+    if (!seam.seekedAt && !seam.slowLogged && Date.now() - seam.startAt > 5000) {
+      seam.slowLogged = true;
+      pageDebug('seamless.handoff', 'waiting paused=' + el.paused + ' ready=' + el.readyState + ' net=' + el.networkState + ' seeking=' + el.seeking + ' ended=' + el.ended + ' t=' + el.currentTime + '/' + el.duration + ' rate=' + el.playbackRate + ' err=' + (el.error ? el.error.code : 0));
+    }
     // 位置合わせの間も、2 台目の音量がずれないよう付け直す（ずれていたらログに残す）
     if (Math.abs(e2.volume - seam.gain2) > 0.01) { pageDebug('seamless.volume', 'fixed ' + e2.volume.toFixed(2) + ' -> ' + seam.gain2.toFixed(2)); e2.volume = seam.gain2; }
     // 2 台目が止まったら（読み込みが追いつかないなど）、無音にならないようすぐ 1 台目の音を戻す
