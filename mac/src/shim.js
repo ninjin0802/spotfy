@@ -24,13 +24,17 @@
       retell(el, n - 1);
     }, 500);
   };
+  var others = function (el) { return els.some(function (r) { var o = r.deref(); return o && o !== el && !o.paused && !o.muted; }); };
+  // 広告（音声ファイルを直接読む。曲は blob:）は、次の曲と重なっているあいだ、実際の音量を 0 のままにする。
+  // 鳴らし始めたあとで音量を戻すと、WebKit が広告を長さ 0 で終わらせ、そのあとの曲まで動かなくなることがある
+  var adOver = function (el) { var src = el.currentSrc || el.src; return !!src && !/^blob:/.test(src) && others(el); };
   var hold = function (el, v) {
     if (!asked.has(el)) {
       els.push(new WeakRef(el));
       el.addEventListener('ended', function (e) { if (e.isTrusted !== false && el.duration === 0) retell(el, 5); });
     }
     asked.set(el, v);
-    vol.set.call(el, quiet.has(el) ? 0 : v * gain);
+    vol.set.call(el, quiet.has(el) || adOver(el) ? 0 : v * gain);
   };
   var applyVolume = function () {
     var v = parseFloat(settings.volume);
@@ -51,8 +55,7 @@
     proto.play = function () {
       var el = this;
       if (!asked.has(el)) hold(el, vol.get.call(el));
-      var busy = els.some(function (r) { var o = r.deref(); return o && o !== el && !o.paused && !o.muted; });
-      if (!busy || !el.paused) return play0.apply(el, arguments);
+      if (!others(el) || !el.paused) return play0.apply(el, arguments);
       var turn = {};
       quiet.set(el, turn);
       hold(el, asked.get(el));

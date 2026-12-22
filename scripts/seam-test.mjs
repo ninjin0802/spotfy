@@ -23,6 +23,7 @@ const VOLUME = 0.8;
 //   skipAt: Web Player が次の曲へ進んでからこの ms 後に、利用者が「次へ」を押す
 //   adBefore: { index, secs }：Web Player が index の曲へ進む前に、この長さの広告を流す（並びには出てこない。曲の終わりに差し込まれる）
 //   unmuteAfterAd: true なら、広告のあとで次の曲を読み込むとき、Web Player が 1 台目の消音を外す
+//   stuckAfterAd: true なら、広告のあとの次の曲が、2 台目を片付けるまで 1 台目で鳴り始めない（playWhenReady と使う）
 //   playWhenReady: true なら、1 台目は鳴らせるようになるまで止まったまま待つ
 //   adPeek: 'skip'・'stuck' なら、広告の前の曲で次を尋ねると、曲ではなく広告が返る。'skip' は「次へ」の行き先が次の曲、'two' はそれも広告で並びの先に次の曲があり、'stuck' は分からない（2 台目で重ねられない）
 //   adblock: false なら、設定の「広告の処理」をオフにする
@@ -157,7 +158,7 @@ function run(opts = {}) {
       if (index !== i) return;
       main.duration = tracks[i].secs; main.readyState = 4;
       // 本物は、鍵が届いて鳴らせるようになってから play() する
-      const go = () => { if (index !== i || main.track !== tracks[i].uri) return; if (!main.keyReady) return later(TICK, go); if (!startPaused && !paused) main.paused = false; };
+      const go = () => { if (index !== i || main.track !== tracks[i].uri) return; if (!main.keyReady || (W.stuckAfterAd && index === 1 && p2s.some((el) => elements.has(el)))) return later(TICK, go); if (!startPaused && !paused) main.paused = false; };
       if (W.playWhenReady) go(); else if (!startPaused && !paused) main.paused = false;
     });
   }
@@ -486,6 +487,16 @@ await test('クロスフェード：早送りしない短い曲を、終わる�
   await s.until(() => s.index === 1 && s.main._t > 7.2, 120);
   const x = s.samples[s.samples.length - 1];
   assert(x.total >= VOLUME * 0.8, `残り 0.8 秒で大きさが ${x.total.toFixed(2)}`);
+});
+// Mac で、広告のあと 1 台目が鳴り始めず、20 秒で 2 台目を片付けて無音になった
+await test('広告のあとで 1 台目が鳴り始めなくても、2 台目で次の曲を最後まで鳴らし、その次の曲へ進む', async () => {
+  const s = run({ xf: 9, secs: 60, adBefore: { index: 1, secs: 30 }, adPeek: 'two', playWhenReady: true, stuckAfterAd: true });
+  await s.until(() => s.index === 2 && s.main._t > 8, 200);
+  const from = s.samples.findIndex((x) => x.track === 'spotify:track:B'), to = s.samples.findIndex((x) => x.track === 'spotify:track:C');
+  const quiet = s.samples.slice(from, to).filter((x) => !x.total).length * TICK;
+  assert(quiet < 1000, `次の曲とその次の曲のあいだまでに ${quiet}ms 無音になった`);
+  const p2 = s.p2s[0];
+  assert(s.samples.slice(from, to).filter((x) => [...x.levels.keys()].includes(p2)).pop().pos > 58, '2 台目を曲の終わりまで鳴らしていない');
 });
 // 読み込みにかかる時間によって、見張り（0.1 秒ごと）が来る前に鳴り始めるので、ずらして確かめる
 for (const mainLoadMs of [700, 730, 760, 790]) await test(`クロスフェード：広告と重ねられなくても、前の曲はフェードアウト、次の曲はフェードインする（読み込み ${mainLoadMs}ms）`, async () => {

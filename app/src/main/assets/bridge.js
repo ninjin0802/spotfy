@@ -1230,13 +1230,22 @@
     if (Math.abs(e2.volume - seam.gain2) > 0.01) { pageDebug('seamless.volume', 'fixed ' + e2.volume.toFixed(2) + ' -> ' + seam.gain2.toFixed(2)); e2.volume = seam.gain2; }
     // 2 台目が止まったら（読み込みが追いつかないなど）、無音にならないようすぐ 1 台目の音を戻す
     if (seamE2Stalled(e2, SEAM_STALL_HANDOFF_MS)) { pageDebug('seamless.handoff', 'stalled'); return seamDrop(); }
-    if (Date.now() - seam.startAt > SEAM_HANDOFF_MAX_MS) {
+    var ready = !el.paused && el.readyState >= 3 && !el.seeking;
+    if (Date.now() - seam.startAt > SEAM_HANDOFF_MAX_MS && !seam.seekedAt) {
+      // 1 台目が鳴り始めないまま 2 台目を片付けると無音になる。曲の終わりまで 2 台目で鳴らし、次の曲へ進める
+      if (!ready && e2.duration - e2.currentTime < 0.5) {
+        pageDebug('seamless.handoff', 'main-dead');
+        seamFail('main-dead');
+        return void Promise.resolve(service('PlayerAPI').skipToNext()).catch(function () {});
+      }
+      if (ready) seam.startAt = Date.now();
+    } else if (Date.now() - seam.startAt > SEAM_HANDOFF_MAX_MS) {
       pageDebug('seamless.handoff', 'timeout off=' + Math.round((el.currentTime - e2.currentTime) * 1000) + 'ms');
       return seamDrop();
     }
     // 広告のあとは、次の曲を読み込むときに消音が外れる。位置を合わせ始めるまでは消し直す（同じ曲が二重に鳴る）
     if (!seam.seekedAt && !el.muted) el.muted = true;
-    if (el.paused || el.readyState < 3 || el.seeking) { seam.elLast = -1; return; }
+    if (!ready) { seam.elLast = -1; return; }
     if (seam.seekedAt) {
       // 音を消した要素（muted か音量 0）は、音を出し始めた瞬間に 0.5 秒ほど止まる（その分 1 台目が遅れ、聞いたばかりの音が繰り返して聞こえる）。
       // 最初のシークが済んだら、聞こえないほど小さい音で鳴らし始め、止まるのを位置合わせの間に済ませておく
