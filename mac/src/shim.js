@@ -13,11 +13,11 @@
   // クロスフェード・つなぎ目・広告のミュート（bridge.js）はバーを知らないまま動く
   var proto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
   var vol = proto && Object.getOwnPropertyDescriptor(proto, 'volume');
-  var asked = new WeakMap(), els = [], gain = 1;
+  var asked = new WeakMap(), quiet = new WeakMap(), els = [], gain = 1;
   var hold = function (el, v) {
     if (!asked.has(el)) els.push(new WeakRef(el));
     asked.set(el, v);
-    vol.set.call(el, v * gain);
+    vol.set.call(el, quiet.has(el) ? 0 : v * gain);
   };
   var applyVolume = function () {
     var v = parseFloat(settings.volume);
@@ -33,7 +33,21 @@
       set: function (v) { v = Number(v); if (v >= 0 && v <= 1) hold(this, v); else vol.set.call(this, v); } });
     // 音量を入れずに鳴らす要素にも掛ける
     var play0 = proto.play;
-    proto.play = function () { if (!asked.has(this)) hold(this, vol.get.call(this)); return play0.apply(this, arguments); };
+    // WebKit は、ほかの要素が鳴っているあいだ、音ありの play() を断って pause を知らせる（クロスフェードの途中で広告が来ると、全体が一時停止になる）。
+    // そのときは音量 0 で始め、始まったら戻す
+    proto.play = function () {
+      var el = this;
+      if (!asked.has(el)) hold(el, vol.get.call(el));
+      var busy = els.some(function (r) { var o = r.deref(); return o && o !== el && !o.paused && !o.muted; });
+      if (!busy) return play0.apply(el, arguments);
+      var turn = {};
+      quiet.set(el, turn);
+      hold(el, asked.get(el));
+      var p = play0.apply(el, arguments);
+      var done = function () { if (quiet.get(el) === turn) { quiet.delete(el); hold(el, asked.get(el)); } };
+      Promise.resolve(p).then(done, done);
+      return p;
+    };
     applyVolume();
   }
   // WebKit は鳴っているページを自分でコントロールセンターに出す（アプリからは止められない）。
