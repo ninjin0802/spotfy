@@ -17,7 +17,7 @@
 <h2>13.1 しくみ</h2>
 <p>gpui の窓の中に、見えない WKWebView（objc2 で直接作る）を子として置き、Spotify Web Player を動かす。ログインしていないあいだと、ログインしていても open.spotify.com の外へ移されたあいだは、WebView を窓いっぱいに出す。ページのプロセス（WebContent）が落ちたら、ページを読み直す（Android の <code>onRenderProcessGone</code> と同じ）。画面は gpui で描き、データの取得と再生の操作は Android と同じ <code>bridge.js</code> に任せる。</p>
 <p>裏で開くのは設定のページ（<code>/preferences</code>）。ホームを開くと、見えないカードのために WebContent が 250 MB ほど増える。ログインした直後だけはホームのままで、次の起動から設定のページになる。</p>
-<p>メモリを抑えるため、open.spotify.com のページは JIT を使わないモード（<code>WKWebpagePreferences.lockdownModeEnabled</code>）で動かす。WebContent が半分ほどになり、代わりに再生中の CPU が少し増える。ログインのページは普通のモードのまま。見えないページは <code>body { display: none }</code> で描かせない。</p>
+<p>メモリを抑えるため、open.spotify.com のページは JIT を使わないモード（<code>WKWebpagePreferences.lockdownModeEnabled</code>）で動かす。WebContent が半分ほどになり、代わりに再生中の CPU が少し増える。ログインのページは普通のモードのまま。WebView を隠しているあいだは、ページの <code>html</code> に <code>data-mb-hidden</code> を付けて <code>body</code> を描かせない（ログインしていないときに出すページは描く）。</p>
 <p>WebView が開くのは http・https・about・blob・data だけ。ほかのスキームは断り、別のアプリを開かせない（<a href="12-security.html">12.1</a>）。</p>
 <table>
 <tr><th>部品</th><th>受け持つこと</th></tr>
@@ -73,7 +73,7 @@
 <li>シート（デバイス・キュー・タイマー・メニュー・作成・プロフィールの編集）：Android の下から出るシートの代わりに、窓の上の暗い幕に下寄せの板（幅 480 まで）を重ねる。同時に出すのはひとつだけ。外を押すか戻る（Esc・⌘[）で閉じる。戻るは シート → サイドメニュー → 歌詞の全画面 → 全画面プレーヤー → ライブラリの検索 → ページ の順に閉じる</li>
 <li>ドロワーから開く画面はページと同じ積み方で、<code>app:profile:&lt;id&gt;</code>・<code>app:follows:&lt;id&gt;:&lt;true|false&gt;</code>・<code>app:recents</code>・<code>app:news</code>・<code>app:settings[:&lt;ページ&gt;]</code> の名前で積む</li>
 <li>画像は <code>*.scdn.co</code>・<code>*.spotifycdn.com</code> の https だけを取りに行く（ユーザー名・ポートの付いた URL は断る）。リダイレクトは追わず、8 MB で打ち切る</li>
-<li>画像は見えている所と前後 150 だけ読み、合わせて 16 MB（GPU にも同じだけ載る） を超えたら、長く見ていないものから捨てる（gpui の <code>img</code> は見えない画像も読み、捨てない）。画面から外れたら、読んでいる途中でもやめる。画像は出す大きさに合わせて 102・204・341・512 のどれかに縮めてから持つ（GPU の置き場は 1024 四方で、すき間なく並ぶ大きさ）。読めなかった画像は、画面から外れたときと橋の準備ができたときに忘れ、次に出すときに読み直す</li>
+<li>画像は見えている所と前後 150 だけ読み、合わせて 16 MB（GPU にも同じだけ載る） を超えたら、長く見ていないものから捨てる（gpui の <code>img</code> は見えない画像も読み、捨てない）。画面から外れたら、読んでいる途中でもやめる。画像は出す大きさに合わせて 102・204・341・512 のどれかに縮めてから持つ（GPU の置き場は 1024 四方で、すき間なく並ぶ大きさ）。出したい大きさを読んでいるあいだは、同じ画像の別の大きさを出す。読めなかった画像は、画面から外れたときと橋の準備ができたときに忘れ、次に出すときに読み直す</li>
 <li>流れる所は、その向きの動きだけで動かす。縦に流しているあいだ、横の棚は動かさない</li>
 <li>ホーム・ライブラリ・ジャンル・前回の曲（一時停止として）・ページ（新しい 40 件、起動しているあいだだけ）は前回の結果を覚え、準備ができる前から出す</li>
 </ul>
@@ -97,6 +97,7 @@
 <ul>
 <li>DRM は FairPlay（Widevine は無い）。UA は Safari を名乗る</li>
 <li>WebKit は、ほかの要素が鳴っているあいだ、音ありの <code>play()</code> を <code>NotAllowedError</code> で断る。ギャップレスの 2 台目はこれに当たる（直すのは段階 5）</li>
+<li>JIT を使わないモードでは、ページの <code>AudioContext</code> と <code>WebAssembly</code> も無くなる。Web Player の音の加工（音量の正規化）は、普通のモードでも Mac では動いていなかった（2026-12-22 に再生中の <code>_audioProcessor</code> で確かめた）ので、失うものは無い</li>
 <li>非公開の設定は、macOS の更新で無くなることがある</li>
 <li>ジャンルのタイルの画像は回さない（gpui の画像は回せない）</li>
 <li>版の番号は <code>mac/Cargo.toml</code> の <code>version</code>。<code>VERSION</code>・<code>MIN_VERSION</code>・<code>release.sh</code> とは別</li>

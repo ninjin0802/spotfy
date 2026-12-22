@@ -68,12 +68,20 @@ pub fn next_frame(window: &mut Window, cx: &mut App) {
 /// 読めなかったものを忘れて、次に描くときに読み直す（橋の準備ができた＝つながったとき）
 pub fn forget_failed(cx: &mut App) { cx.default_global::<Pics>().items.retain(|_, (p, _)| !matches!(p, Pic::Failed)); }
 
+/// 出したい大きさがまだ無いあいだ、代わりに出すもの（同じ画像の、いちばん大きいもの）
+fn stand_in(items: &mut HashMap<Key, (Pic, u64)>, url: &str, frame: u64) -> Option<Arc<RenderImage>> {
+    let same = items.iter_mut().filter(|((u, _), _)| u.as_ref() == url);
+    let (image, used) = same.filter_map(|(_, (p, used))| match p { Pic::Ready(i) => Some((i.clone(), used)), _ => None }).max_by_key(|(i, _)| i.size(0).width)?;
+    *used = frame;
+    Some(image)
+}
+
 fn load(key: Key, cx: &mut App) -> Option<Arc<RenderImage>> {
     let pics = cx.default_global::<Pics>();
     let frame = pics.frame;
     if let Some((p, used)) = pics.items.get_mut(&key) {
         *used = frame;
-        return match p { Pic::Ready(i) => Some(i.clone()), _ => None };
+        return match p { Pic::Ready(i) => Some(i.clone()), _ => stand_in(&mut pics.items, &key.0, frame) };
     }
     let (url, side) = key.clone();
     let got = cx.background_executor().spawn(async move { fetch(&url, side) });
@@ -85,8 +93,10 @@ fn load(key: Key, cx: &mut App) -> Option<Arc<RenderImage>> {
             cx.refresh_windows();
         });
     });
-    cx.default_global::<Pics>().items.insert(key, (Pic::Loading { _task: task }, frame));
-    None
+    let items = &mut cx.default_global::<Pics>().items;
+    let now = stand_in(items, &key.0, frame);
+    items.insert(key, (Pic::Loading { _task: task }, frame));
+    now
 }
 
 /// 見えそうか。mask は切り抜きの枠、view は窓
@@ -132,6 +142,22 @@ mod tests {
         assert!(near(shelf(500.).intersect(&view), view, r(240., 500., 165., 165.)));
         assert!(near(shelf(800.).intersect(&view), view, r(240., 800., 165., 165.)));
         assert!(!near(shelf(500.).intersect(&view), view, r(1300., 500., 165., 165.)));
+    }
+
+    #[test]
+    fn another_size_stands_in_while_loading() {
+        let image = |n: u32| Arc::new(RenderImage::new(vec![image::Frame::new(image::RgbaImage::new(n, n))]));
+        let (small, big, other) = (image(102), image(341), image(512));
+        let mut items = HashMap::from([
+            (("a".into(), Some(102)), (Pic::Ready(small), 1)),
+            (("a".into(), Some(341)), (Pic::Ready(big.clone()), 1)),
+            (("a".into(), Some(512)), (Pic::Failed, 1)),
+            (("b".into(), Some(512)), (Pic::Ready(other), 1)),
+        ]);
+        // 同じ画像の、いちばん大きいもの。使ったので、捨てられないよう回を覚える
+        assert_eq!(stand_in(&mut items, "a", 7).unwrap().id, big.id);
+        assert_eq!(items[&("a".into(), Some(341))].1, 7);
+        assert!(stand_in(&mut items, "c", 7).is_none());
     }
 
     #[test]

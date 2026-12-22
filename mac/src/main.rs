@@ -244,6 +244,7 @@ impl Root {
         if msg == r#"{"type":"page"}"# {
             self.bridge.reset();
             self.ready = false;
+            self.mark_hidden();
             return;
         }
         match self.bridge.on_message(msg) {
@@ -253,7 +254,8 @@ impl Root {
                 self.web.eval(&format!("window.__native && __native.applySettings && __native.applySettings({})", self.store.settings_json()));
                 self.apply_playback(cx); self.refresh(cx); cx.notify();
             }
-            Some(PageEvent::State(s)) => {
+            // ログアウトした直後は、前のページがまだ知らせてくる
+            Some(PageEvent::State(s)) if self.logged_in != Some(false) => {
                 // 次の起動ですぐ出せるよう、曲が変わったときだけ覚える（一時停止として）
                 if s.has && self.state.as_ref().is_none_or(|o| o.uri != s.uri) { let _ = self.store.cache_set("player", &s.cache_json()); }
                 // ほかのデバイスへ移ると音量バーが消えるので、つかんでいた音量をここで覚える
@@ -267,6 +269,11 @@ impl Root {
         }
     }
 
+    /// WebView を隠しているかをページに知らせる（隠しているあいだは描かせない。shim.js）
+    fn mark_hidden(&self) {
+        self.web.eval(&format!("document.documentElement.toggleAttribute('data-mb-hidden', {})", web_hidden(self.logged_in, &self.host)));
+    }
+
     /// 1 秒ごと：古い呼び出しの打ち切り、ページの移動の見張り、ログインの確かめ
     fn tick(&mut self, cx: &mut Context<Self>) -> futures::channel::oneshot::Receiver<bool> {
         self.bridge.expire(Instant::now());
@@ -275,6 +282,7 @@ impl Root {
             // open.spotify.com を離れたら、橋はもういない
             if self.host == "open.spotify.com" { self.bridge.reset(); self.ready = false; }
             self.host = host;
+            self.mark_hidden();
             cx.notify();
         }
         self.web.is_logged_in()
@@ -283,6 +291,7 @@ impl Root {
     fn set_logged_in(&mut self, logged_in: bool, cx: &mut Context<Self>) {
         if Some(logged_in) == self.logged_in { return; }
         self.logged_in = Some(logged_in);
+        self.mark_hidden();
         note(&self.log, "login", &logged_in.to_string());
         if logged_in && self.host != "open.spotify.com" { self.web.load(web::HOME_URL); }
         if !logged_in && self.host == "open.spotify.com" { self.web.load(web::LOGIN_URL); }

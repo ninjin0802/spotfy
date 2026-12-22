@@ -177,7 +177,8 @@ const tests = {
   async page_is_not_painted() {
     const [style] = page().added;
     assert.equal(style?.tag, 'style');
-    assert.match(style.textContent, /body\s*\{\s*display:\s*none/);
+    // アプリが隠しているあいだだけ（ログインしていないときに出すページまで消さない）
+    assert.match(style.textContent, /^html\[data-mb-hidden\] body\s*\{\s*display:\s*none/);
   },
   async webkit_session_actions() {
     const p = page();

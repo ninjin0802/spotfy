@@ -2,9 +2,9 @@
 // 設定（__macSettings）と端末名（__macDeviceName）は、アプリがこの前に埋め込む
 (function () {
   if (window.__native) return;
-  // 画面はアプリが描くので、ページは描かせない（描くと、その分のメモリをアプリが持つ）
+  // アプリが WebView を隠しているあいだ（data-mb-hidden）は、ページを描かせない（描くと、その分のメモリをアプリが持つ）
   var hide = document.createElement('style');
-  hide.textContent = 'body { display: none !important }';
+  hide.textContent = 'html[data-mb-hidden] body { display: none !important }';
   document.documentElement.appendChild(hide);
   // polyfill.js が fetch を包む前に、元の fetch を控えておく
   var fetch0 = window.fetch.bind(window);

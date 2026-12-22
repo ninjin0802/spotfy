@@ -63,6 +63,9 @@ impl Root {
     pub(crate) fn logout(&mut self, cx: &mut Context<Self>) {
         // Android と同じく、前のアカウントの覚えと記録も消す（設定は残す）
         self.web.logout();
+        // 待っている返事が、消したあとの覚えに書き戻さないように
+        self.bridge.reset();
+        self.ready = false;
         if let Err(e) = self.store.clear_cache() { note(&self.log, "cache.clear", &e.to_string()); }
         self.log.clear();
         note(&self.log, "account.logout", "");
