@@ -25,7 +25,7 @@ grep -q '^### ' <<<"$notes" || { echo "CHANGELOG.md の「## $version」に「##
 # 最後にダウンロードの案内と、前の版からの差分のリンクを足す
 prev=$(git tag -l 'v*' --sort=-v:refname | head -1)
 notes+=$'\n\n---\n\n'"📦 [spotfy-$version.apk](https://github.com/$repo/releases/download/$tag/spotfy-$version.apk) を入れてください（アプリの設定の「アップデート」からも入れられます）"
-[[ "${MAC:-}" == 1 ]] && notes+=$'\n\n'"💻 Mac（Apple シリコン）は [spotfy-mac-$version.zip](https://github.com/$repo/releases/download/$tag/spotfy-mac-$version.zip)。最初の 1 回は[開き方](https://github.com/$repo#macapple-シリコン)を見てください"
+[[ "${MAC:-}" == 1 ]] && notes+=$'\n\n'"💻 Mac（Apple シリコン）は [spotfy-mac-$version.zip](https://github.com/$repo/releases/download/$tag/spotfy-mac-$version.zip)。最初の 1 回は[開き方](https://github.com/$repo#mac)を見てください"
 [[ -n "$prev" ]] && notes+=$'\n\n'"全部の変更: [$prev...$tag](https://github.com/$repo/compare/$prev...$tag)"
 
 ./gradlew -q assembleRelease

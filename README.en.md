@@ -12,10 +12,9 @@ Unofficial Android and Mac apps powered by a native UI and the Web Player's play
 [![CI](https://github.com/ninjin0802/spotfy/actions/workflows/ci.yml/badge.svg)](https://github.com/ninjin0802/spotfy/actions/workflows/ci.yml)
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android&logoColor=white)
 ![macOS](https://img.shields.io/badge/macOS-Apple%20silicon-000000?logo=apple&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7f52ff?logo=kotlin&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-### [⬇ Download the latest version (Android / Mac)](https://github.com/ninjin0802/spotfy/releases/latest) · [📖 User guide](docs/manual.en.md)
+### [⬇ Download the latest version](https://github.com/ninjin0802/spotfy/releases/latest) ・ [📖 User guide](docs/manual.en.md)
 
 [日本語](README.md) ・ **English**
 
@@ -25,9 +24,6 @@ Unofficial Android and Mac apps powered by a native UI and the Web Player's play
 > This is an **unofficial** personal project. It is not affiliated with, endorsed by, or sponsored by Spotify AB.
 > "Spotify" and its logo are trademarks of Spotify AB. Use at your own risk.
 
-> [!NOTE]
-> The app follows your device language: **English or Japanese**. On Android 13+ you can also pick the language for this app alone in system settings.
-
 <br>
 
 ## ✨ Highlights
@@ -36,8 +32,8 @@ Unofficial Android and Mac apps powered by a native UI and the Web Player's play
 <tr>
 <td width="50%" valign="top">
 
-### 📱 Feels like the official app
-Every screen is a native UI (Jetpack Compose on Android, Rust and gpui on the Mac).
+### 📱 Native on your phone and your Mac
+The screens are not web pages: Jetpack Compose draws them on Android, Rust (gpui) on the Mac.
 Home, Search, Library and the player look and behave the way they should on each device.
 
 </td>
@@ -46,7 +42,21 @@ Home, Search, Library and the player look and behave the way they should on each
 ### ⏩ Ads end in 2–3 seconds
 During an ad the app mutes it and plays it to the end at 16× speed.
 A 30-second ad is over almost instantly (toggle in Settings).
-With gapless or crossfade on, the next song keeps playing even when an ad comes between songs.
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### 🪶 Light on the Mac
+About 260 MB of memory with Home open. The official app measured about 820 MB on the same Mac.<br><sub>Measured in December 2026 on macOS 27. Varies with use</sub>
+
+</td>
+<td width="50%" valign="top">
+
+### 🎨 Pick your look
+Classic, in the style of Spotify, or Glass, in the style of Apple Music.
+Plus 9 accent colors and AMOLED black.
 
 </td>
 </tr>
@@ -61,8 +71,8 @@ and never saves tracks to your device.
 <td width="50%" valign="top">
 
 ### 🛟 Knows when it breaks
-If a Spotify update breaks a feature, Settings tells you which one.
-Share a debug log with a single tap.
+If a Spotify update breaks a feature, Settings on Android tells you which one.
+The debug log is always close at hand.
 
 </td>
 </tr>
@@ -70,7 +80,58 @@ Share a debug log with a single tap.
 
 <br>
 
+## 📦 Install
+
+| | What you need | File to download |
+|:--|:--|:--|
+| 📱 **[Android](#android)** | Android 8.0 or later | `spotfy-<version>.apk` |
+| 💻 **[Mac](#mac)** | Apple silicon (M1 or later), macOS 13 or later | `spotfy-mac-<version>.zip` |
+
+Both are on [**Releases**](https://github.com/ninjin0802/spotfy/releases/latest). A free Spotify account is enough.
+
+### Android
+
+1. Download `spotfy-<version>.apk`
+2. Open it on your device to install (the first time you need to allow "unknown apps")
+3. Open the app and sign in with your Spotify account
+
+From then on, the app tells you about new versions and updates with one tap.
+
+### Mac
+
+1. Download `spotfy-mac-<version>.zip` and double-click it
+2. Move `spotfy.app` to your Applications folder
+3. Open `spotfy.app`. macOS stops it because it can't verify the developer; click **Done**
+4. Go to **System Settings → Privacy & Security**, scroll down to the message about "spotfy", and click **Open Anyway**
+5. Sign in with your Spotify account in the window that opens
+
+Steps 3 and 4 are needed only once. To update, replace `spotfy.app` with the new one (your sign-in and settings are kept).
+
+> [!NOTE]
+> macOS stops the app in step 3 because it is not notarized by Apple, which requires a paid developer account. If you'd rather not allow it, [build it yourself](#-development).
+>
+> It has only been tested on macOS 27. The Mac app does not announce new versions, so check Releases.
+
+<details>
+<summary><b>Troubleshooting</b></summary>
+
+<br>
+
+| | Symptom | What to do |
+|:--|:--|:--|
+| 📱 | "Can't connect to Spotify" | Check your connection. The app reloads automatically once you're back online |
+| 📱 | "This app needs a newer Android System WebView" | Update Android System WebView from the Play Store |
+| 📱 | "⚠ Some features aren't working" in Settings | Probably caused by a Spotify update. Tap it to share a debug log |
+| 💻 | No "Open Anyway" button | It appears only for about an hour after macOS stops the app. Open `spotfy.app` again, then look |
+| 📱💻 | Anything else | Tell us in [Issues](https://github.com/ninjin0802/spotfy/issues) with the debug log from Settings |
+
+</details>
+
+<br>
+
 ## 🎵 Features
+
+See the [user guide](docs/manual.en.md) for how to use the app and what each setting does (written for Android).
 
 | | |
 |:--|:--|
@@ -81,53 +142,16 @@ Share a debug log with a single tap.
 | 📋 **Queue** | Drag to reorder, remove, shuffle / repeat, sleep timer |
 | 🔀 **Playback** | Gapless playback, crossfade (1–12 s), background playback |
 | ⏩ **Ad handling** | Disables the Web Player's ad managers, then mutes ads and plays them at 16× (an ad between songs plays silently while the next song keeps going) |
-| 📡 **Cast** | Spotify Connect to PCs, speakers and TVs; switch between phone speaker and Bluetooth |
+| 📡 **Cast** | Spotify Connect to PCs, speakers and TVs |
 | 🧭 **Menu** | Recents (grouped by day), What's new (releases and episodes from what you follow) |
 | 👥 **Social** | Edit your profile, followers / following, follow other users |
-| 🎨 **Theme** | Classic or Glass (Apple Music style), 9 accent colors, AMOLED black |
-| 🌐 **Language** | English or Japanese, following your device or chosen in Settings → Language |
-| 🔄 **Updates** | (Android) The app tells you when a new version is out and installs it with one tap |
-| 🎚 **Audio quality** | Separate settings for Wi-Fi and mobile data on Android (free plan: up to AAC 128 kbps) |
-| 💻 **Mac** | Media keys and Control Center, volume bar, playback that continues after you close the window |
-
-<br>
-
-## 📦 Install
-
-### Android
-
-1. Download `spotfy-*.apk` from [**Releases**](https://github.com/ninjin0802/spotfy/releases/latest)
-2. Open it on your device to install (the first time you need to allow "unknown apps")
-3. Open the app and sign in with your Spotify account
-
-### Mac (Apple silicon)
-
-1. Download `spotfy-mac-*.zip` from [**Releases**](https://github.com/ninjin0802/spotfy/releases/latest), open it, and move `spotfy.app` to Applications
-2. macOS blocks the first launch. Click Done, then go to System Settings → Privacy & Security, scroll down and click "Open Anyway" (first time only)
-3. Sign in with your Spotify account
-
-> [!WARNING]
-> The Mac app is not notarized by Apple, which is why step 2 is needed. If you'd rather not do that, build it yourself (see Development).
-> It has only been tested on macOS 27, and it does not tell you about new versions, so check Releases.
-
-See the [user guide](docs/manual.en.md) for how to use the app and what each setting does (written for Android).
+| 🌐 **Language** | English or Japanese, following your device or fixed in Settings |
+| 🎚 **Audio quality** | Up to AAC 128 kbps on the free plan |
+| 📱 **Android only** | In-app updates, separate audio quality for Wi-Fi and mobile data, switching between phone speaker and Bluetooth |
+| 💻 **Mac only** | Media keys and Control Center, volume bar, playback that continues after you close the window |
 
 > [!NOTE]
-> Works with free accounts. Premium / official-app-only features such as lossless audio, Jam and downloads are not available.
-
-<details>
-<summary><b>Troubleshooting</b></summary>
-
-<br>
-
-| Symptom | What to do |
-|:--|:--|
-| "Can't connect to Spotify" | Check your connection. The app reloads automatically once you're back online |
-| "This app needs a newer Android System WebView" | Update Android System WebView from the Play Store |
-| "⚠ Some features aren't working" in Settings | Probably caused by a Spotify update. Tap it to share a debug log |
-| Anything else | Settings → "Share debug log" helps track it down |
-
-</details>
+> Premium / official-app-only features such as lossless audio, Jam and downloads are not available.
 
 <br>
 
