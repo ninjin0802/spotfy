@@ -18,7 +18,7 @@ pub fn page(root: &Root, uri: &str, cx: &mut Context<Root>) -> AnyElement {
     let scrolled = -f32::from(root.page_scroll.offset().y) > BAR_AT;
     div().size_full().relative()
         .child(div().id("page-scroll").size_full().overflow_y_scroll().restrict_scroll_to_axis().track_scroll(&root.page_scroll)
-            .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
+            .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .child(header(root, p, cx))
             .child(actions(root, p, cx))
             .child(tracks(root, p, cx))

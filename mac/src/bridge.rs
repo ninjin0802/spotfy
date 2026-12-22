@@ -24,9 +24,8 @@ pub enum PageEvent {
     Ready,
     Health(Vec<String>),
     State(PlayerState),
-    Playing(bool),
     Debug { event: String, detail: String },
-    Other(Value),
+    Other,
 }
 
 /// bridge.js の snapshot()。Spotify の更新で欄が欠けても、初めの値で埋める
@@ -173,10 +172,9 @@ impl Bridge {
                 s.received_at = Instant::now();
                 PageEvent::State(s)
             }
-            "playing" => PageEvent::Playing(m["value"].as_bool().unwrap_or(false)),
             "bhealth" => PageEvent::Health(serde_json::from_value(m["missing"].clone()).unwrap_or_default()),
             "debug" => PageEvent::Debug { event: text("event"), detail: text("detail") },
-            _ => PageEvent::Other(m),
+            _ => PageEvent::Other,
         })
     }
 
@@ -262,7 +260,7 @@ mod tests {
         let (b, _) = bridge();
         assert!(b.on_message(r#"{"type":"bres","id":99,"ok":true,"value":1}"#).is_none());
         assert!(b.on_message("not json").is_none());
-        assert!(matches!(b.on_message("{}"), Some(PageEvent::Other(_))));
+        assert!(matches!(b.on_message("{}"), Some(PageEvent::Other)));
     }
 
     #[test]
@@ -347,7 +345,6 @@ mod tests {
     #[test]
     fn other_events() {
         let (b, _) = bridge();
-        assert!(matches!(b.on_message(r#"{"type":"playing","value":true}"#), Some(PageEvent::Playing(true))));
         let Some(PageEvent::Health(m)) = b.on_message(r#"{"type":"bhealth","missing":["a"]}"#) else { panic!() };
         assert_eq!(m, vec!["a".to_string()]);
         let Some(PageEvent::Debug { event, detail }) = b.on_message(r#"{"type":"debug","event":"e","detail":"d"}"#) else { panic!() };

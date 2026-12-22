@@ -190,19 +190,12 @@ impl Page {
     }
 }
 
-/// 開いたページを 40 件まで覚えておき、もう一度開いたときにすぐ出す（使ったものほど残る）
+/// 開いたページを 40 件まで覚えておき、もう一度開いたときにすぐ出す（開くたびに読み直して入れ直すので、よく開くものほど残る）
 #[derive(Default)]
 pub struct PageCache { pages: Vec<Page> }
 
 impl PageCache {
     pub const MAX: usize = 40;
-    pub fn get(&mut self, uri: &str) -> Option<Page> {
-        let i = self.pages.iter().position(|p| p.uri == uri)?;
-        let p = self.pages.remove(i);
-        self.pages.push(p.clone());
-        Some(p)
-    }
-    /// 順番を変えずに見る（描くたびに呼ぶので）
     pub fn peek(&self, uri: &str) -> Option<&Page> { self.pages.iter().find(|p| p.uri == uri) }
     pub fn update(&mut self, uri: &str, f: impl FnOnce(&mut Page)) { if let Some(p) = self.pages.iter_mut().find(|p| p.uri == uri) { f(p); } }
     /// 開いた uri で覚える（返事の uri は欠けたり形が違ったりする）
@@ -421,12 +414,12 @@ mod tests {
         let mut c = PageCache::default();
         let page = |i: usize| Page { uri: format!("u{i}"), ..Page::default() };
         for i in 0..40 { c.put(page(i)); }
-        assert!(c.get("u0").is_some());
+        c.put(page(0));
         c.put(page(40));
-        assert!(c.get("u0").is_some(), "使ったものは残る");
-        assert!(c.get("u1").is_none(), "いちばん古いものが消える");
+        assert!(c.peek("u0").is_some(), "使ったものは残る");
+        assert!(c.peek("u1").is_none(), "いちばん古いものが消える");
         c.put(Page { title: "new".into(), ..page(5) });
-        assert_eq!(c.get("u5").unwrap().title, "new");
+        assert_eq!(c.peek("u5").unwrap().title, "new");
     }
 
     #[test]

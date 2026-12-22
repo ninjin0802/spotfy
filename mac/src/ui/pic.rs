@@ -1,6 +1,6 @@
 // 画像。gpui の img() は画面の外の分まで元の大きさで読み、読んだものを終わるまで持ち続ける。
 // ここでは見えそうな所だけ、出す大きさに縮めて読む。持つ量に上限を付けて、しばらく出していないものから捨てる
-use gpui::{App, Bounds, Canvas, Corners, Global, ObjectFit, Pixels, RenderImage, SharedString, Task, Window, canvas, prelude::*, px};
+use gpui::{App, Bounds, Canvas, Corners, Global, ObjectFit, Pixels, RenderImage, SharedString, Task, Window, canvas, px};
 use std::collections::HashMap;
 use std::sync::Arc;
 
