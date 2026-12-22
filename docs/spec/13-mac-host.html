@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>13. macOS ホスト | spotfy 仕様書</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="layout">
+<nav><div class="brand"><i><b style="height:8px"></b><b style="height:14px"></b><b style="height:18px"></b><b style="height:12px"></b><b style="height:16px"></b></i>spotfy 仕様書</div>
+<div class="ver">バージョン 2.4.2</div><ol><li><a href="index.html">spotfy 仕様書</a></li><li><a href="01-overview.html">1. 概要</a></li><li><a href="02-architecture.html">2. アーキテクチャ</a></li><li><a href="03-directory.html">3. ディレクトリ構成</a></li><li><a href="04-android-host.html">4. Android ホスト</a></li><li><a href="05-bridge.html">5. ブリッジ</a></li><li><a href="06-ui.html">6. 画面（UI）</a></li><li><a href="07-playback.html">7. 再生と広告</a></li><li><a href="08-update.html">8. アプリ内アップデート</a></li><li><a href="09-settings-i18n.html">9. 設定と多言語</a></li><li><a href="10-diagnostics.html">10. 診断とログ</a></li><li><a href="11-build-release.html">11. ビルドとリリース</a></li><li><a href="12-security.html">12. セキュリティと制約</a></li><li><a href="13-mac-host.html" class="on">13. macOS ホスト</a></li></ol></nav>
+<main>
+<h1>13. macOS ホスト</h1>
+<p class="lead">Mac で同じしくみを動かす <code>mac/</code>（Rust・gpui）。利用者が自分の Mac で使うためのもので、配布はしない。</p>
+
+<h2>13.1 しくみ</h2>
+<p>gpui の窓の中に、見えない WKWebView（objc2 で直接作る）を子として置き、Spotify Web Player を動かす。ログインしていないあいだと、ログインしていても open.spotify.com の外へ移されたあいだは、WebView を窓いっぱいに出す。ページのプロセス（WebContent）が落ちたら、ページを読み直す（Android の <code>onRenderProcessGone</code> と同じ）。画面は gpui で描き、データの取得と再生の操作は Android と同じ <code>bridge.js</code> に任せる。</p>
+<p>裏で開くのは設定のページ（<code>/preferences</code>）。ホームを開くと、見えないカードのために WebContent が 250 MB ほど増える。ログインした直後だけはホームのままで、次の起動から設定のページになる。</p>
+<p>メモリを抑えるため、open.spotify.com のページは JIT を使わないモード（<code>WKWebpagePreferences.lockdownModeEnabled</code>）で動かす。WebContent が半分ほどになり、代わりに再生中の CPU が少し増える。ログインのページは普通のモードのまま。WebView を隠しているあいだは、ページの <code>html</code> に <code>data-mb-hidden</code> を付けて <code>body</code> を描かせない（ログインしていないときに出すページは描く）。</p>
+<p>WebView が開くのは http・https・about・blob・data だけ。ほかのスキームは断り、別のアプリを開かせない（<a href="12-security.html">12.1</a>）。</p>
+<table>
+<tr><th>部品</th><th>受け持つこと</th></tr>
+<tr><td><code>web</code></td><td>WKWebView を作る。UA・自動再生・非公開の設定・ページに入れるもの</td></tr>
+<tr><td><code>bridge</code></td><td><code>__mb.call</code> を送り、<code>bres</code> を id で待つ（準備の前は待ち、40 秒で打ち切る。ページを移ったら待っている呼び出しを失敗で返す）。<code>bstate</code>・<code>bready</code>・<code>bhealth</code>・<code>debug</code> を受ける</td></tr>
+<tr><td><code>store</code></td><td>設定（<code>~/Library/Application Support/spotfy/settings.json</code>）と覚えておく結果（<code>cache.json</code>）。キーと初めの値は Android と同じ。壊れたファイルは <code>settings.json.bad</code> として残す</td></tr>
+<tr><td><code>shim.js</code>（mediaSession）</td><td>コントロールセンターの「再生中」とメディアキー。WebKit は鳴っているページを自分でコントロールセンターに出し、アプリからは止められない。そこで WebKit の本物の <code>navigator.mediaSession</code> に、橋の <code>meta</code>（曲名・アーティスト・アルバム・ジャケット・位置・長さ）を入れ、操作（再生・一時停止・次・前・シーク）はページの <code>__mMedia</code> へ渡す。WebKit は音が鳴り始めてから操作の受け口を作り、それより前に付けた手続きを数えない（数えないと ±15 秒のボタンになる）ので、<code>meta</code> のたびに付け直す。Web Player 自身には、Android と同じく <code>polyfill.js</code> の偽の mediaSession を見せる</td></tr>
+<tr><td><code>log</code></td><td>デバッグログ（<code>~/Library/Logs/spotfy/debug-full.log</code>、8 MB で <code>.1</code> へ）。トークン・Cookie・<code>authorization</code> は伏せる</td></tr>
+<tr><td><code>ui</code></td><td>画面。色の名前と値は Android の <code>Theme.kt</code> と同じ</td></tr>
+</table>
+
+<h2>13.2 ページに入れるもの</h2>
+<p>open.spotify.com のメインフレームにだけ、この順で入れる。<code>polyfill.js</code> と <code>bridge.js</code> は Android と同じファイルを読み込む（写しは作らない）。</p>
+<ol>
+<li><code>mac/src/shim.js</code>：<code>window.__native</code> を作る。<code>send</code> は <code>window.webkit.messageHandlers.spotfy</code>（open.spotify.com のメインフレームからのものだけ受け取る）。<code>relay</code> は <code>polyfill.js</code> より先に控えた <code>fetch</code> で、Cookie を付けずに送る（Android は WebView が付ける X-Requested-With を避けるために端末から送り直すが、WKWebView は付けない）。<code>getSetting('deviceName')</code> は Mac のコンピューター名。音量バーは再生要素の <code>volume</code> を包んで効かせる：実際の音量は「ページが入れた値 × バーの 3 乗」で、読むとページが入れた値を返す（クロスフェード・つなぎ目・広告のミュートとぶつからない）。バーが 0 でも 0.00001 倍を残す（0 ちょうどだと WebKit が要素を止める）</li>
+<li><code>polyfill.js</code>：<code>__native</code> がもうあるので、Android との連絡口の部分は何もしない</li>
+<li><code>bridge.js</code></li>
+</ol>
+<p>IPC は open.spotify.com から届いたものだけ受け取る。ログインしていない（<code>sp_dc</code> の Cookie が無い）あいだは WebView を窓いっぱいに出し、Spotify のログインページを使う。</p>
+
+<h2>13.3 窓を隠しても止めないための設定</h2>
+<p>WKWebView は、窓が隠れるとページのタイマーを 1 秒ごとに遅らせる（つなぎ目の見張りは 50 ms ごと）。次の非公開の設定を false にすると 52 ms で動く（2026-12-22 に測った）。呼ぶ前に <code>respondsToSelector:</code> で確かめ、無ければログに <code>web.private &lt;名前&gt; missing</code> を残す。</p>
+<ul>
+<li>WKPreferences：<code>_setHiddenPageDOMTimerThrottlingEnabled:</code>・<code>_setHiddenPageDOMTimerThrottlingAutoIncreases:</code>・<code>_setPageVisibilityBasedProcessSuppressionEnabled:</code></li>
+<li>WKWebView：<code>_setWindowOcclusionDetectionEnabled:</code></li>
+</ul>
+
+<h2>13.4 画面</h2>
+<p>Classic のテーマの画面。Glass はこの節の終わりの「Glass のテーマ」で違う所だけを書く。Android の Classic の画面を、Mac の窓に合わせて並べ替える。色・文字の大きさ・余白は Android と同じ数（dp をそのまま px）。</p>
+<ul>
+<li>左に幅 240 の一覧：上にホーム・検索・ライブラリ（Android の下のタブの代わり）、その下にライブラリの中身（先頭は「お気に入りの曲」）</li>
+<li>真ん中に画面、下にミニプレーヤー。ミニプレーヤーを押すと全画面プレーヤーが窓を覆う</li>
+<li>音量バー：ミニプレーヤー・全画面プレーヤー（Classic は下の段、Glass は操作の下）に出す。変わるのはこのアプリの音だけで、Mac 全体の音量は変えない。動かしているあいだすぐ効き、離したときに設定 <code>volume</code>（0〜1、初めは 1）に覚える。ほかのデバイスで再生しているあいだは出さない</li>
+<li>タブごとにページを積む。同じタブをもう一度押すと積んだページを空にする</li>
+<li>戻る：⌘[・Esc・マウスの戻るボタン。全画面プレーヤー → 積んだページ → 検索の入力（ライブラリ内の検索） → ホームの順に閉じる。検索結果から開いたページを閉じると、検索結果に戻る</li>
+<li>⌘F：検索を開いて入力欄にフォーカス。Space は入力欄の外でだけ再生／一時停止</li>
+<li>アバターとサイドメニュー：左の一覧のいちばん上にアバターと名前（前回の値を先に出し、準備ができたら読み直す）。押すと左から幅 310 のメニューが出る（アカウントのカード・最近・あなたへのおすすめ新着・設定とプライバシー）。外を押すか戻るで閉じる。「アカウントを追加する」は Mac では出さない（ログアウトで足りる）</li>
+<li>最近：最近再生したアルバム・プレイリスト・アーティストを、日ごと（今日・昨日・日付。Mac の時差で区切る）にまとめて新しい順に出す。前回の結果を先に出す。新着：フォロー中のアーティストのリリースと番組の新しいエピソードを、すべて・音楽・ポッドキャストで絞り込んで出す</li>
+<li>フィードのカード：ホームのフィードの棚（最新リリースなど）と新着は、1 枚ずつの大きなカードで出す。地はジャケットの色を 0.62 倍に暗くした色（無ければカードの色）。アルバムなら裏でページを読み、曲数と曲名、出た日（今日・N 日前・N週間前・Nか月前・N年前）を足す。「プレビュー」と白い再生ボタンで再生、＋／✓でライブラリに出し入れ（失敗したら戻す）、⋮でページのメニュー、カードを押すとページ</li>
+<li>プロフィール：サイドメニューのカード（自分）と、ユーザーの URI（ほかの人）から開く。アバター・名前・フォロワー数とフォロー数（押すと一覧。一覧の右のボタンでフォローを切り替え）、プレイリストと最近聴いたアーティスト。自分なら「編集」で名前を変えられる（30 文字まで、空は保存できない）。写真の変更は Mac ではまだ出さない</li>
+<li>ジャケットの色：全画面プレーヤーの背景・プレイリストとアルバムのページの上・プロフィールの上は、ジャケットの色から地の色への縦のグラデーション。読めなかった画像は灰色として覚え、取りに行き直さない。色は画像を 64×64 に縮め、色のある画素を彩度で重く数えた平均（明るさ 0.42・彩度 0.75 まで）。色のある画素が 3% に満たなければ灰色。読むまでは灰色（#3A3A3A）。画像は置き場（*.scdn.co・*.spotifycdn.com）のものだけ読む</li>
+<li>歌詞：全画面プレーヤーは窓いっぱいに出し、下へ流すと「歌詞」のカード（いまの行の 1 つ前から 6 行）。押すと歌詞の全画面（いまの行が上から 3 行目に来るよう送る）。地の色は Spotify の歌詞の色、無ければジャケットの色。曲が変わったら読み直す（曲のときだけ）。戻るは歌詞の全画面 → 全画面プレーヤーの順に閉じる</li>
+<li>歌詞のカードの下に「アーティストについて」（画像・名前・月間リスナー・フォロー・紹介 3 行。押すとアーティストのページ）と「次に再生」。アーティストが変わったら・曲が変わったら読み直す</li>
+<li>キュー：全画面プレーヤーの ≡ で、窓の 92% の高さのシート。再生中・次に再生・この後に再生。押すとその曲へ。「編集」で左に − （外す）、右の ≡ をつかんで上下に動かすと並べ替え（半分の行を越えるごとに 1 つ動く）。下にシャッフル・リピート・タイマー。曲が変わったら・操作の 300 ms 後に読み直す</li>
+<li>おやすみタイマー：キューの「タイマー」から。5分・10分・15分・30分・45分・1時間。掛けると「N分後に停止します」、時間が来たら一時停止して切る。掛かっていれば残りの分（切り上げ）と「タイマーをオフにする」。アプリを終えると消える</li>
+<li>デバイス：ミニプレーヤーと全画面プレーヤーのデバイスのボタンで「デバイスに接続」のシート。開いているあいだ 2 秒ごとに読み直す。1 行目が「この Mac」、その下に同じアカウントのほかのデバイス。押すとそこへ再生を移し（移せたら閉じる、だめなら「接続できませんでした」）、いま鳴っている所なら閉じるだけ。Android の「スマホのスピーカー」の行は Mac には無い</li>
+<li>「⋮」のメニュー：全画面プレーヤー・ページの上・曲の行の「⋮」で開く。曲は「シェア」（リンクをクリップボードへ）・「お気に入りの曲に追加／削除」・「[次に再生] に追加」・「アルバムに移動」「アーティストに移動」（裏で調べた結果を待って開く。プレーヤーは閉じる。見つからなければお知らせ）。ページは「シェア」・「マイライブラリに追加／削除」（アーティストは「フォローする／やめる」。ライブラリにあるか分かるまでと、調べられなかったときは出さない）・「[次に再生] に追加」・あれば「アーティストに移動」。操作はシートを閉じてから送り、済んだらお知らせ</li>
+<li>作成：ライブラリの「＋」で「プレイリスト」「フォルダ」を選び、名前（決まりの名前が入った状態で、真ん中寄せ）を付けて「作成」。名前が空なら作らない。プレイリストは作ったらそのページを開き、どちらもライブラリを読み直す</li>
+<li>重ねる画面（全画面プレーヤー・歌詞・サイドメニュー・シート）は、押したことを下の画面に届けない</li>
+<li>設定：⌘, とアプリのメニュー「設定…」で開く（ページとして積み、戻るで閉じる）。並びと文言は Android の設定と同じ。値は settings.json に書き、ページ（shim.js）にも <code>__native.applySetting</code> で知らせる。ギャップレス・クロスフェード・音質は準備ができたときと変えたときに橋へ当て、色・言語・バックグラウンド再生はその場で効く。クロスフェードの秒は目盛りを押して 1〜12 秒から選ぶ。Mac にはモバイルデータ通信が無いので、音質の選択はひとつだけ。ページを読み直したとき（橋の準備ができるたび）も、今の値を全部 <code>__native.applySettings</code> で入れ直す。ログアウトは WebKit のサイトのデータを全部消し、Android と同じく前のアカウントの覚え（cache.json と画面の覚え）とデバッグログも消して（設定は残す）、ログインのページを開く。デバッグログは Finder で表示する</li>
+<li>検索：打つのが 220 ms 止まったら検索し、古い返事は捨てる。入力欄は自前（日本語の変換も通す）</li>
+<li>アイコンは Lucide（<code>lucide-static</code> 1.88.0、ISC ライセンス）。使うものだけを <code>mac/icons/</code> に置き、どちらのテーマでも同じものを使う。線だけなので、再生・一時停止・前・次と、お気に入りなどの「入っている」印は塗りつぶす。Android のアイコンは使わない</li>
+<li>シート（デバイス・キュー・タイマー・メニュー・作成・プロフィールの編集）：Android の下から出るシートの代わりに、窓の上の暗い幕に下寄せの板（幅 480 まで）を重ねる。同時に出すのはひとつだけ。外を押すか戻る（Esc・⌘[）で閉じる。戻るは シート → サイドメニュー → 歌詞の全画面 → 全画面プレーヤー → ライブラリの検索 → ページ の順に閉じる</li>
+<li>ドロワーから開く画面はページと同じ積み方で、<code>app:profile:&lt;id&gt;</code>・<code>app:follows:&lt;id&gt;:&lt;true|false&gt;</code>・<code>app:recents</code>・<code>app:news</code>・<code>app:settings[:&lt;ページ&gt;]</code> の名前で積む</li>
+<li>画像は <code>*.scdn.co</code>・<code>*.spotifycdn.com</code> の https だけを取りに行く（ユーザー名・ポートの付いた URL は断る）。リダイレクトは追わず、8 MB で打ち切る</li>
+<li>画像は見えている所と前後 150 だけ読み、合わせて 16 MB（GPU にも同じだけ載る） を超えたら、長く見ていないものから捨てる（gpui の <code>img</code> は見えない画像も読み、捨てない）。画面から外れたら、読んでいる途中でもやめる。画像は出す大きさに合わせて 102・204・341・512 のどれかに縮めてから持つ（GPU の置き場は 1024 四方で、すき間なく並ぶ大きさ）。出したい大きさを読んでいるあいだは、同じ画像の別の大きさを出す。読めなかった画像は、画面から外れたときと橋の準備ができたときに忘れ、次に出すときに読み直す</li>
+<li>流れる所は、その向きの動きだけで動かす。縦に流しているあいだ、横の棚は動かさない</li>
+<li>ホーム・ライブラリ・ジャンル・前回の曲（一時停止として）・ページ（新しい 40 件、起動しているあいだだけ）は前回の結果を覚え、準備ができる前から出す</li>
+</ul>
+
+<h3>Glass のテーマ</h3>
+<p>Mac の「ミュージック」（macOS 26 以降）の見た目に合わせる。色と中身は Android の Glass と同じで、並びと寸法は Mac のものにする。明るい・暗いは Mac の設定に従う（全画面プレーヤーはいつも暗い）。設定の「テーマ」で切り替え、その場で変わる。</p>
+<ul>
+<li>窓：上の帯を描かず、窓いっぱいに出す。信号機のボタンはサイドバーの中。サイドバーの上端・画面の見出し・ページの上の帯をつかむと窓が動き、2 回押すと Mac の設定どおり拡大・しまう。Classic は高さ 40 の帯を自分で描く（ログインのページを出しているときはどちらも）</li>
+<li>サイドバー：幅 240 の中に、8 の余白で浮いた角丸 18 の板。上から 検索・ホーム・見つける、「ライブラリ」（最近追加した項目・プレイリスト・アーティスト・アルバム・ポッドキャスト）、「プレイリスト」（お気に入りの曲と自分のプレイリスト）、いちばん下にアカウント（押すとサイドメニュー）。行は高さ 30・文字 13、選んだ行に地を敷き、アイコンはいつもアクセント。一覧にあるプレイリストを開いているときは、その行だけを選んだ見た目にする</li>
+<li>ミニプレーヤー：画面の下に浮く高さ 56 のカプセル。左から シャッフル・前・再生・次・リピート、曲（押すと全画面プレーヤー）、⋮・歌詞・キュー（その面で全画面プレーヤーを開く）・デバイス・音量。流れる中身は後ろを通り、下の端で地の色へ消える。流れる画面は下に 100 空ける</li>
+<li>板は地の色 95%。gpui は窓の中のものをぼかせないので、後ろの文字が読みを邪魔しない濃さにする</li>
+<li>見つける：フォロー中のアーティストの新着と、ジャンル（3 列）。Classic に切り替えたらホームへ戻る</li>
+<li>ライブラリ：サイドバーで選んだ種類を 4 列の格子で出す。種類を開いているときの「戻る」は、最近追加した項目へ</li>
+<li>ページ：ジャケット（220）を左、名前（26 太字）・アーティスト（アクセント）・種類と年・説明 2 行・「再生」「シャッフル」を右に置く。アーティストは写真の上に名前。曲の行はアルバムが 38（番号）、ほかは 48（ジャケット 36）。流すと上の帯に名前を出す</li>
+<li>全画面プレーヤー：ジャケットの 4 色の大きな丸がゆっくり流れる背景の上に、ジャケット・歌詞・キューの 3 つの面。再生中だけ 50 ms ごとに描き直す。戻るは、面 → プレーヤー の順に閉じる</li>
+<li>アカウントの行を押すと、行の上に小さなメニュー（プロフィール・最近・あなたへのおすすめ新着・設定とプライバシー）。シートは真ん中に浮かべる（角丸 18、つまみ無し）。設定は幅 640 までの真ん中寄せで、文字は 13 と 11</li>
+<li>Android の Glass にある次の動きは付けない：下のタブの縮み、ジャケットがつながって動く切り替え</li>
+</ul>
+
+<h2>13.5 既知の制約</h2>
+<ul>
+<li>DRM は FairPlay（Widevine は無い）。UA は Safari を名乗る</li>
+<li>WebKit は、ほかの要素が鳴っているあいだ、音ありの <code>play()</code> を <code>NotAllowedError</code> で断る。ギャップレスの 2 台目はこれに当たる（直すのは段階 5）</li>
+<li>JIT を使わないモードでは、ページの <code>AudioContext</code> と <code>WebAssembly</code> も無くなる。Web Player の音の加工（音量の正規化）は、普通のモードでも Mac では動いていなかった（2026-12-22 に再生中の <code>_audioProcessor</code> で確かめた）ので、失うものは無い</li>
+<li>非公開の設定は、macOS の更新で無くなることがある</li>
+<li>ジャンルのタイルの画像は回さない（gpui の画像は回せない）</li>
+<li>版の番号は <code>mac/Cargo.toml</code> の <code>version</code>。<code>VERSION</code>・<code>MIN_VERSION</code>・<code>release.sh</code> とは別</li>
+</ul>
+
+<div class="pager"><a href="12-security.html">← 12. セキュリティと制約</a><span></span></div>
+</main>
+</div>
+</body>
+</html>

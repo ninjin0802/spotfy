@@ -8,6 +8,7 @@ Spotify Web Player を見えない WebView で動かし、画面は Jetpack Comp
 - `app/src/main/assets/bridge.js`：Web Player の中で動く橋。データの取得、再生の操作、広告の処理、クロスフェード・ギャップレス（2 台目の再生器でつなぐ）。Kotlin とは `__mb.call` / `__native.send` でやりとりする
 - `app/src/main/java/com/ninjin/spotifyweb/`：Kotlin 側。`Bridge.kt`（橋の呼び出し）、`MainActivity.kt`、`PlaybackService.kt`（バックグラウンド再生）、画面（`*Screen.kt`・`Player.kt` など）
 - `scripts/`：テスト（`ad-test.mjs`・`seam-test.mjs`・`smoke-test.sh`）とリリース（`release.sh`）
+- `mac/`：Mac 版（Rust・gpui の画面と、見えない WKWebView）。`bridge.js`・`polyfill.js` は Android と同じものを使い、連絡口は `mac/src/shim.js`。仕様は `docs/spec/13-mac-host.html`
 - 版の番号は `VERSION` だけで決める。変更履歴は `CHANGELOG.md`
 
 ## 作業の流れ
@@ -18,7 +19,7 @@ Spotify Web Player を見えない WebView で動かし、画面は Jetpack Comp
 4. **コードレビュー：`/code-review`。** 指摘を直してから次へ
 5. **セキュリティレビュー：`/security-review`。** 通信・ログ（トークンなどを残さない）・WebView と Kotlin の橋・権限・設定・外から受け取る値に触れたときは必ずやる。文書だけの変更では省いてよい
 6. **PR を作る。** 説明には「何が起きていたか・原因・直したこと・確かめたこと」を書く。最後に `🤖 Generated with [Claude Code](https://claude.com/claude-code)` を付ける
-7. **CI が全部通ったら、聞かずにマージしてよい**（build と、エミュレーターのスモークテスト 2 つ）。失敗したらマージせずに直す
+7. **CI が全部通ったら、聞かずにマージしてよい**（build と、エミュレーターのスモークテスト 2 つと、mac）。失敗したらマージせずに直す
 8. **リリースするとき**は、`VERSION` を上げて `CHANGELOG.md` に「## <版>」の節を書き（✨ 新しく・🐛 直したこと・🔧 開発まわりに分け、原因は「くわしく」へ。形は `CHANGELOG.md` の先頭）、それも PR で main に入れる。main の最新で `scripts/release.sh`（ビルド → スモークテスト → タグ → GitHub Releases に APK）
 
 **急いで上げてもらうとき（ログインできなくなった、など）**は、直した版をリリースしたあと、ルートの `MIN_VERSION` をその版にして PR で main に入れる。これが合図になり、それより古い版のアプリは、起動するたびに「あとで」のない更新のお知らせを出す（アプリは main の `MIN_VERSION` を起動のたびに読む。2.6.8 より前の版は読まない）。
@@ -32,6 +33,8 @@ node --check app/src/main/assets/bridge.js
 node scripts/ad-test.mjs     # 広告の処理（偽物の Web Player で広告を流す）
 node scripts/seam-test.mjs   # つなぎ目（実機の再生要素のくせをまね、途切れ・巻き戻り・ぶつっと鳴る切り替えがないか）
 ./gradlew assembleRelease
+node mac/tests/shim-test.mjs   # Mac の連絡口（shim.js）
+(cd mac && cargo test)         # Mac 版
 ```
 
 `BRIDGE=<path> node scripts/seam-test.mjs` で、別の版の bridge.js を試せる（テストが古い壊れ方を捕まえるかの確認に使う）。
