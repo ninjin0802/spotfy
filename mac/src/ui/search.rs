@@ -17,7 +17,7 @@ pub fn search(root: &Root, cx: &mut Context<Root>) -> AnyElement {
         .child(icon("search").size(px(if c.glass { 20. } else { 24. })).text_color(rgb(if c.glass { c.sub } else { c.on_accent })))
         .child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).text_color(rgb(if c.glass { c.sub } else { 0x6A6A6A })).child(tr("何を聴きたいですか？", "What do you want to listen to?")));
     if c.glass {
-        return div().id("search").size_full().overflow_y_scroll().pb(px(40.))
+        return div().id("search").size_full().overflow_y_scroll().pb(c.foot())
             .child(super::glass::title(tr("検索", "Search"), None))
             .child(field)
             .when(!root.browse.is_empty(), |d| d.child(super::glass::section_title(tr("カテゴリーをブラウズ", "Browse Categories"), c)).child(super::glass::genre_tiles(&root.browse, c, cx)))
@@ -91,6 +91,6 @@ fn typing(root: &Root, cx: &mut Context<Root>) -> AnyElement {
     };
     div().size_full().flex().flex_col()
         .child(bar)
-        .child(div().id("search-body").flex_1().min_h_0().overflow_y_scroll().pb_4().child(body))
+        .child(div().id("search-body").flex_1().min_h_0().overflow_y_scroll().pb(c.foot()).child(body))
         .into_any_element()
 }

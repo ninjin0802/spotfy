@@ -46,7 +46,7 @@ pub fn home(root: &Root, cx: &mut Context<Root>) -> AnyElement {
     };
     if c.glass {
         // Glass（Apple Music）には絞り込みが無い
-        return div().id("home-scroll").size_full().overflow_y_scroll().pb(px(40.)).child(super::glass::title(tr("ホーム", "Home"), None)).child(body).into_any_element();
+        return div().id("home-scroll").size_full().overflow_y_scroll().pb(c.foot()).child(super::glass::title(tr("ホーム", "Home"), None)).child(body).into_any_element();
     }
     div().size_full().flex().flex_col().child(header)
         .child(div().id("home-scroll").flex_1().min_h_0().overflow_y_scroll().pb(px(170.)).child(body))

@@ -148,7 +148,8 @@ pub fn settings(root: &Root, page: &str, cx: &mut Context<Root>) -> AnyElement {
                 .on_click(cx.listener(|this, _, window, cx| this.go_back(window, cx)))
                 .child(icon("back").size(px(24.)).text_color(rgb(c.fg))))
             .child(div().pl_2().text_size(px(17.)).font_weight(FontWeight::BOLD).child(title)))
-        .child(div().id("settings-scroll").flex_1().min_h_0().overflow_y_scroll().pb(px(40.)).children(rows))
+        .child(div().id("settings-scroll").flex_1().min_h_0().overflow_y_scroll().pb(c.foot())
+            .child(div().w_full().when(c.glass, |d| d.max_w(px(640.)).mx_auto()).children(rows)))
         .into_any_element()
 }
 
@@ -157,19 +158,19 @@ fn section(t: &'static str, c: Colors) -> AnyElement {
     div().pl_4().pt(px(20.)).pb_1().text_size(px(15.)).font_weight(FontWeight::BOLD).text_color(rgb(c.fg)).child(t).into_any_element()
 }
 
-/// 1 行の入れ物。Glass は角の丸いカード（iOS の設定と同じ）
+/// 1 行の入れ物。Glass は角の丸いカード（Mac のシステム設定に合わせ、文字 13・11）
 fn card(c: Colors) -> gpui::Div {
-    if c.glass { div().mx_4().my_1().rounded(px(12.)).bg(rgb(c.grouped().1)) } else { div().w_full() }
+    if c.glass { div().mx_4().my(px(2.)).rounded(px(10.)).bg(rgb(c.grouped().1)) } else { div().w_full() }
 }
 
 fn texts(t: &str, d: &str, fg: u32, sub: u32) -> gpui::Div {
     div().flex_1().min_w_0().flex().flex_col()
-        .child(div().text_size(px(16.)).text_color(rgb(fg)).child(t.to_string()))
-        .when(!d.is_empty(), |e| e.child(div().pt(px(2.)).text_size(px(13.)).text_color(rgb(sub)).child(d.to_string())))
+        .child(div().text_size(px(if crate::icons::is_glass() { 13. } else { 16. })).text_color(rgb(fg)).child(t.to_string()))
+        .when(!d.is_empty(), |e| e.child(div().pt(px(2.)).text_size(px(if crate::icons::is_glass() { 11. } else { 13. })).text_color(rgb(sub)).child(d.to_string())))
 }
 
 fn row(id: &'static str, t: &str, d: &str, c: Colors, f: impl Fn(&mut Root, &mut Context<Root>) + 'static, cx: &mut Context<Root>) -> AnyElement {
-    card(c).id(SharedString::from(format!("set-{id}"))).px_4().py_3().flex().items_center().cursor_pointer().hover(|s| if c.glass { s } else { s.bg(c.hover()) })
+    card(c).id(SharedString::from(format!("set-{id}"))).px_4().py(px(if c.glass { 8. } else { 12. })).flex().items_center().cursor_pointer().hover(|s| if c.glass { s } else { s.bg(c.hover()) })
         .on_click(cx.listener(move |this, _, _, cx| f(this, cx)))
         .child(texts(t, d, c.fg, c.sub))
         .when(c.glass, |e| e.child(icon("glass/chevron").size(px(14.)).text_color(rgb(c.sub)))).into_any_element()
@@ -181,7 +182,7 @@ fn toggle(on: bool, c: Colors) -> gpui::Div {
 }
 
 fn switch(name: &'static str, t: &str, d: &str, on: bool, c: Colors, cx: &mut Context<Root>) -> AnyElement {
-    card(c).id(SharedString::from(format!("sw-{name}"))).px_4().py(px(10.)).flex().items_center().gap_3().cursor_pointer()
+    card(c).id(SharedString::from(format!("sw-{name}"))).px_4().py(px(if c.glass { 7. } else { 10. })).flex().items_center().gap_3().cursor_pointer()
         .on_click(cx.listener(move |this, _, _, cx| this.set_setting(name, if on { "false" } else { "true" }, cx)))
         .child(texts(t, d, c.fg, c.sub)).child(toggle(on, c)).into_any_element()
 }
@@ -194,10 +195,10 @@ fn radio(id: &'static str, t: &str, d: &str, selected: bool, enabled: bool, c: C
     } else {
         div().size(px(22.)).rounded_full().border_2().border_color(rgb(0x7C7C7C))
     };
-    card(c).id(SharedString::from(format!("radio-{id}"))).px_4().py(px(10.)).flex().items_center().gap_3()
+    card(c).id(SharedString::from(format!("radio-{id}"))).px_4().py(px(if c.glass { 7. } else { 10. })).flex().items_center().gap_3()
         .when(enabled, |d| d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| f(this, cx))))
         .child(div().flex_1().min_w_0().flex().flex_col()
-            .child(div().text_size(px(16.)).text_color(rgba(fg)).child(t.to_string()))
-            .child(div().pt(px(2.)).text_size(px(13.)).text_color(rgba(sub)).child(d.to_string())))
+            .child(div().text_size(px(if crate::icons::is_glass() { 13. } else { 16. })).text_color(rgba(fg)).child(t.to_string()))
+            .child(div().pt(px(2.)).text_size(px(if crate::icons::is_glass() { 11. } else { 13. })).text_color(rgba(sub)).child(d.to_string())))
         .child(mark).into_any_element()
 }

@@ -26,6 +26,14 @@ use crate::Root;
 use crate::nav::Tab;
 use gpui::{AnyElement, Context};
 
+/// 窓の上の帯の高さ（Classic と、ログインのページを出しているとき）
+pub const BAR: f32 = 40.;
+
+/// つかむと窓が動き、2 回押すと Mac の設定どおり拡大・しまう（帯を自分で描くので、自分で受ける）
+pub fn window_drag<E: gpui::InteractiveElement>(e: E) -> E {
+    e.on_mouse_down(gpui::MouseButton::Left, |e, window, _| if e.click_count == 2 { window.titlebar_double_click() } else { window.start_window_move() })
+}
+
 /// 真ん中の画面。全画面プレーヤー → 積んだページ → タブの画面 の順に、上にあるものを出す
 pub fn content(root: &Root, cx: &mut Context<Root>) -> AnyElement {
     if let Some(id) = root.nav.top().and_then(|u| u.strip_prefix("app:profile:")) { let id = id.to_string(); return profile::profile(root, &id, cx); }

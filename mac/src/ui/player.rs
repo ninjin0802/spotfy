@@ -47,9 +47,9 @@ pub fn player(root: &Root, size: gpui::Size<Pixels>, cx: &mut Context<Root>) -> 
                 .child(div().text_size(px(11.)).child(s.context_label()))
                 .child(div().text_size(px(13.)).font_weight(FontWeight::BOLD).truncate().child(s.context_name.clone())))
             .child(icon_btn("pl-more", "more", 24., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.player_menu(cx)))))
-        // ジャケット：窓に合わせて最大 480
+        // ジャケット：窓の高さに合わせて最大 480（正方形のまま縮める）
         .child(div().flex_1().min_h_0().w_full().flex().items_center().justify_center().py_4()
-            .child(div().size(px(480.)).max_w_full().max_h_full().rounded(px(8.)).overflow_hidden().child(cover(&s.image, 480., false, c))))
+            .child(div().size(px((f32::from(h) - 345.).clamp(140., 480.))).rounded(px(8.)).overflow_hidden().child(cover(&s.image, 480., false, c))))
         .child(div().w_full().max_w(px(560.)).flex().flex_col().gap_2()
             // 曲名・アーティスト・お気に入り
             .child(div().flex().items_center().gap_3()

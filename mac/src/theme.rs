@@ -27,10 +27,12 @@ impl Colors {
     pub fn hover(&self) -> Rgba { rgba(self.fg << 8 | 0x0D) }
     /// 行のあいだの細い線
     pub fn hairline(&self) -> Rgba { rgba(self.fg << 8 | 0x1F) }
-    /// 左の一覧と下の帯の地。Glass は窓の後ろが透ける（後ろが何色でも文字が読めるよう、Android の 60% より濃くする）
+    /// 左の一覧とミニプレーヤーの地。Glass は中身の上に浮く板（gpui は窓の中をぼかせないので、下の文字が読めない濃さにする）
     pub fn panel(&self) -> Rgba {
-        if !self.glass { rgb(self.bg) } else if self.light { rgba(0xFFFFFFCC) } else { rgba(0x1C1C1ECC) }
+        if !self.glass { rgb(self.bg) } else if self.light { rgba(0xFAFAFAF2) } else { rgba(0x242426F2) }
     }
+    /// 流れる画面の下の余白。Glass は浮いたミニプレーヤーの分を空ける
+    pub fn foot(&self) -> gpui::Pixels { gpui::px(if self.glass { 100. } else { 40. }) }
     /// 設定の画面の地と、その上のカード
     pub fn grouped(&self) -> (u32, u32) { if self.light { (0xF2F2F7, 0xFFFFFF) } else { (self.bg, self.surface) } }
 }

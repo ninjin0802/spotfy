@@ -58,7 +58,6 @@ pub(crate) struct Root {
     /// Mac がライトの見た目か（Glass だけが合わせる）
     light: bool,
     /// 窓の後ろをぼかしているか（Glass の左の一覧と下の帯）
-    blurred: bool,
     focus: FocusHandle,
     web: Web,
     pub(crate) bridge: Arc<Bridge>,
@@ -225,7 +224,7 @@ impl Root {
         cx.observe(&create_input, |_, _, cx| cx.notify()).detach();
         let lib_input = cx.new(|cx| ui::input::TextInput::new(tr("マイライブラリを検索", "Search Your Library"), cx));
         cx.subscribe(&lib_input, |this, input, _: &ui::input::Changed, cx| { this.lib.query = Some(input.read(cx).text().to_string()); cx.notify(); }).detach();
-        Root { log, colors, light, blurred: false, focus, web, bridge, logged_in: None, ready: false, host: String::new(), state, nav: Nav::default(),
+        Root { log, colors, light, focus, web, bridge, logged_in: None, ready: false, host: String::new(), state, nav: Nav::default(),
             home: cached(&store, "home").map(|v| HomeFeed::parse(&v)),
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
@@ -675,6 +674,19 @@ impl Root {
         cx.notify();
     }
 
+    /// ミニプレーヤーの歌詞・キューのボタン（Glass）：その面でプレーヤーを開く
+    pub(crate) fn open_pane(&mut self, pane: u8, cx: &mut Context<Self>) { self.nav.open_player(); self.set_pane(pane, cx); }
+
+    /// サイドバーの「ライブラリ」の行（Glass）。kind が None なら最近追加した項目
+    pub(crate) fn open_kind(&mut self, kind: Option<&'static str>, cx: &mut Context<Self>) {
+        if self.nav.tab == Tab::Library { while self.nav.top().is_some() { self.nav.back(); } }
+        self.nav.player_open = false;
+        self.nav.tab = Tab::Library;
+        self.nav.typing = false;
+        self.lib.filter = kind;
+        cx.notify();
+    }
+
     fn load_queue(&mut self, cx: &mut Context<Self>) {
         self.queue_for = self.state.as_ref().map(|s| s.uri.clone()).unwrap_or_default();
         self.run(api::queue_list(&self.bridge), "queueList", cx, |this, q, _| this.queue = Some(q));
@@ -1013,33 +1025,35 @@ impl Render for Root {
             for u in urls { self.want_art(&u, cx); }
         }
         // ログインしていないあいだは WebView を窓いっぱいに出し、ログインできたら 1×1 にして隠す
-        let web = if web_hidden(self.logged_in, &self.host) {
+        let hidden = web_hidden(self.logged_in, &self.host);
+        let web = if hidden {
             div().absolute().top_0().left_0().size(px(1.)).child(self.web.view.clone())
         } else {
-            div().absolute().top_0().left_0().size_full().child(self.web.view.clone())
+            // 信号機のボタンと窓をつかむ所は空ける
+            div().absolute().top(px(ui::BAR)).left_0().right_0().bottom_0().child(self.web.view.clone())
         };
         let c = self.colors;
-        if self.blurred != c.glass {
-            self.blurred = c.glass;
-            let to = if c.glass { gpui::WindowBackgroundAppearance::Blurred } else { gpui::WindowBackgroundAppearance::Opaque };
-            // 描いている途中では切り替えない
-            window.defer(cx, move |window, _| window.set_background_appearance(to));
-        }
-        div().size_full().relative().flex().flex_col().when(!c.glass, |d| d.bg(rgb(c.bg))).text_color(rgb(c.fg))
+        let mut area = window.viewport_size();
+        if !c.glass { area.height -= px(ui::BAR); }
+        div().size_full().relative().flex().flex_col().bg(rgb(c.bg)).text_color(rgb(c.fg))
             .track_focus(&self.focus)
             .on_action(cx.listener(|this, _: &TogglePlay, _, cx| this.toggle_play(cx)))
             .on_action(cx.listener(|this, _: &Back, window, cx| this.go_back(window, cx)))
             .on_action(cx.listener(|this, _: &OpenSettings, _, cx| this.open_settings("", cx)))
             .on_action(cx.listener(|this, _: &Find, window, cx| { this.nav.select(Tab::Search); this.start_typing(window, cx); }))
             .on_mouse_down(gpui::MouseButton::Navigate(gpui::NavigationDirection::Back), cx.listener(|this, _, window, cx| this.go_back(window, cx)))
-            .child(div().flex_1().min_h_0().flex()
-                .child(ui::sidebar::sidebar(self, cx))
-                .child(div().flex_1().min_w_0().h_full().bg(rgb(c.bg)).child(ui::content(self, cx))))
-            .child(ui::mini_player::mini_player(self, cx))
-            .when(self.nav.player_open, |d| d.child(div().absolute().inset_0().child(ui::player::player(self, window.viewport_size(), cx))))
-            .when(self.drawer_open, |d| d.child(ui::drawer::drawer(self, cx)))
-            .when_some(self.sheet.clone(), |d, sh| d.child(ui::sheet_body(self, &sh, cx)))
-            .when_some(self.toast.as_ref().map(|t| t.text.clone()), |d, t| d.child(ui::sheet::toast(&t)))
+            // Classic は上に帯を置く。Glass は窓いっぱいに描き、信号機のボタンはサイドバーの中に入る
+            .when(!c.glass || !hidden, |d| d.child(ui::window_drag(div().id("titlebar")).h(px(ui::BAR)).flex_none()))
+            .child(div().flex_1().min_h_0().w_full().relative().flex().flex_col()
+                .child(div().flex_1().min_h_0().flex()
+                    .child(ui::sidebar::sidebar(self, cx))
+                    .child(div().flex_1().min_w_0().h_full().relative().when(!c.glass, |d| d.bg(rgb(c.bg))).child(ui::content(self, cx))
+                        .when(c.glass, |d| d.child(ui::glass::mini(self, cx)))))
+                .when(!c.glass, |d| d.child(ui::mini_player::mini_player(self, cx)))
+                .when(self.nav.player_open, |d| d.child(div().absolute().inset_0().child(ui::player::player(self, area, cx))))
+                .when(self.drawer_open, |d| d.child(ui::drawer::drawer(self, cx)))
+                .when_some(self.sheet.clone(), |d, sh| d.child(ui::sheet_body(self, &sh, cx)))
+                .when_some(self.toast.as_ref().map(|t| t.text.clone()), |d, t| d.child(ui::sheet::toast(&t))))
             .child(web)
     }
 }
@@ -1121,11 +1135,11 @@ fn main() {
             MenuItem::os_action("ペースト", Paste, OsAction::Paste),
             MenuItem::os_action("すべてを選択", SelectAll, OsAction::SelectAll),
         ])]);
-        let bounds = Bounds::centered(None, size(px(900.), px(640.)), cx);
+        let bounds = Bounds::centered(None, size(px(1100.), px(720.)), cx);
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions { title: Some("spotfy".into()), ..Default::default() }),
+                titlebar: Some(TitlebarOptions { title: Some("spotfy".into()), appears_transparent: true, traffic_light_position: Some(gpui::point(px(20.), px(19.))) }),
                 ..Default::default()
             },
             move |window, cx| cx.new(|cx| Root::new(store, log, window, cx)),
