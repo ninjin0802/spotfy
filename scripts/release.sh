@@ -22,6 +22,13 @@ if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then echo "$tag はも
 notes=$(awk -v v="$version" '/^```/ { fence = !fence } !fence && $0 ~ "^## " { if (found) exit; found = ($2 == v); next } found' CHANGELOG.md | sed '/./,$!d')
 [[ -n "$notes" ]] || { echo "CHANGELOG.md に「## $version」の節がありません" >&2; exit 1; }
 grep -q '^### ' <<<"$notes" || { echo "CHANGELOG.md の「## $version」に「### 🐛 直したこと」などの見出しがありません（書き方は CHANGELOG.md の先頭）" >&2; exit 1; }
+# README のダウンロードのリンクが、出す版だけを指しているか
+links() {
+  local got; got=$(grep -ohE "download/v[0-9.]+/$1-[0-9.]+\.$2" README.md README.en.md | sort -u)
+  [[ "$got" == "download/$tag/$1-$version.$2" ]] || { echo "README のダウンロードのリンクが $version ではありません: ${got:-なし}" >&2; exit 1; }
+}
+[[ "${MAC:-}" == only ]] || links spotfy apk
+[[ -z "${MAC:-}" ]] || links spotfy-mac zip
 # 最後にダウンロードの案内と、前の版からの差分のリンクを足す
 prev=$(git tag -l 'v*' --sort=-v:refname | head -1)
 notes+=$'\n\n---'

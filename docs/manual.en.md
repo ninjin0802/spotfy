@@ -3,7 +3,7 @@
 [日本語](manual.md) ・ **English**
 
 How to use spotfy, and what each setting does.
-For installation, see the [README](../README.en.md#-install).
+For installation, see the [README](../README.en.md#install).
 
 - [Finding your way around](#finding-your-way-around)
 - [Settings](#settings)

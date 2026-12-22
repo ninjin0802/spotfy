@@ -116,7 +116,7 @@
 <li><code>scripts/mac-app.sh</code> が <code>spotfy.app</code>（<code>com.ninjin.spotfy.mac</code>、macOS 13 以降、arm64）を作り、<code>build/spotfy-mac-&lt;版&gt;.zip</code> にまとめる。版はルートの <code>VERSION</code> で、Android と同じ</li>
 <li>Apple の開発者の署名と公証はせず、その場しのぎの署名（ad-hoc）だけを付ける。入れた人は、最初の 1 回だけシステム設定の「このまま開く」を押す</li>
 <li>実行ファイルに、ビルドしたパソコンのホームのパスを残さない（残っていたら止まる）。使っているライブラリのライセンスは <code>Contents/Resources/LICENSES.txt</code> に入れる</li>
-<li><code>MAC=1 scripts/release.sh</code> で、APK と同じリリースに zip も上げる。Mac 版だけなら <code>MAC=only</code>。Android のアプリは releases/latest の APK を見に行くので、Mac 版だけのリリースには「最新」の印を付けない（README の Mac の入れ方は、最新ではなくリリースの一覧へ案内する）</li>
+<li><code>MAC=1 scripts/release.sh</code> で、APK と同じリリースに zip も上げる。Mac 版だけなら <code>MAC=only</code>。Android のアプリは releases/latest の APK を見に行くので、Mac 版だけのリリースには「最新」の印を付けない</li>
 </ul>
 
 <div class="pager"><a href="12-security.html">← 12. セキュリティと制約</a><span></span></div>
