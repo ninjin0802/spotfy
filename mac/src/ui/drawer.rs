@@ -3,13 +3,13 @@ use crate::Root;
 use crate::i18n::tr;
 use crate::icons::icon;
 use crate::model::{User, avatar_initial};
-use gpui::{AnyElement, Context, FontWeight, ObjectFit, div, img, prelude::*, px, rgb, rgba};
+use gpui::{AnyElement, Context, FontWeight, div, prelude::*, px, rgb, rgba};
 
 /// 丸いアバター。画像が無ければ名前の 1 文字
 pub fn avatar(user: Option<&User>, size: f32) -> AnyElement {
     let d = div().size(px(size)).flex_none().rounded_full().bg(rgb(0xE8A87C)).flex().items_center().justify_center();
     match user {
-        Some(u) if !u.image.is_empty() => d.child(img(u.image.clone()).size_full().rounded_full().object_fit(ObjectFit::Cover)),
+        Some(u) if !u.image.is_empty() => d.child(crate::ui::pic::pic(&u.image, px(9999.)).size_full()),
         _ => d.text_color(rgb(0x000000)).font_weight(FontWeight::BOLD).text_size(px(size / 2.2)).child(avatar_initial(user.map_or("", |u| u.name.as_str()))),
     }.into_any_element()
 }

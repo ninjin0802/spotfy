@@ -88,7 +88,7 @@ pub fn player(root: &Root, size: gpui::Size<Pixels>, cx: &mut Context<Root>) -> 
     // 重ねた画面なので、下の画面に押したことを届けない
     div().size_full().relative().bg(rgb(c.bg)).text_color(rgb(c.fg)).occlude()
         // Glass の歌詞・キューの面では、下に続くものを出さない（流すのはその面の中だけ）
-        .child(div().id("pl-scroll").size_full().overflow_y_scroll().track_scroll(&root.player_scroll).flex().flex_col().items_center().child(main).when(!c.glass || root.nav.pane == 0, |d| d.child(extras)))
+        .child(div().id("pl-scroll").size_full().overflow_y_scroll().restrict_scroll_to_axis().track_scroll(&root.player_scroll).flex().flex_col().items_center().child(main).when(!c.glass || root.nav.pane == 0, |d| d.child(extras)))
         .when(root.lyrics_open, |d| d.child(crate::ui::lyrics::full(root, s, cx)))
         .into_any_element()
 }
@@ -102,7 +102,7 @@ fn about_card(root: &Root, cx: &mut Context<Root>) -> Option<gpui::AnyElement> {
     Some(div().id("about-card").w_full().rounded(px(10.)).overflow_hidden().bg(rgb(0x242424)).cursor_pointer()
         .on_click(cx.listener(move |this, _, _, cx| this.open(&open_uri, cx)))
         .child(div().w_full().h(px(200.)).relative()
-            .child(gpui::img(gpui::SharedString::from(a.image.clone())).size_full().object_fit(gpui::ObjectFit::Cover))
+            .child(crate::ui::pic::pic(&a.image, px(0.)).size_full())
             .child(div().absolute().top_4().left_4().text_size(px(15.)).font_weight(FontWeight::BOLD).text_color(rgb(0xFFFFFF)).child(crate::i18n::tr("アーティストについて", "About the artist"))))
         .child(div().p_4().flex().flex_col()
             .child(div().flex().items_center().gap_3()

@@ -4,7 +4,7 @@ use crate::i18n::tr;
 use crate::icons::icon;
 use crate::model::Page;
 use crate::ui::parts::{cover, hex, loading_dots, placeholder, shelf_row, track_row};
-use gpui::{AnyElement, Context, FontWeight, ObjectFit, SharedString, div, img, linear_color_stop, linear_gradient, prelude::*, px, rgb, rgba};
+use gpui::{AnyElement, Context, FontWeight, div, linear_color_stop, linear_gradient, prelude::*, px, rgb, rgba};
 
 /// 上の帯に色を付け、タイトルを出す深さ
 const BAR_AT: f32 = 400.;
@@ -17,7 +17,7 @@ pub fn page(root: &Root, uri: &str, cx: &mut Context<Root>) -> AnyElement {
     };
     let scrolled = -f32::from(root.page_scroll.offset().y) > BAR_AT;
     div().size_full().relative()
-        .child(div().id("page-scroll").size_full().overflow_y_scroll().track_scroll(&root.page_scroll)
+        .child(div().id("page-scroll").size_full().overflow_y_scroll().restrict_scroll_to_axis().track_scroll(&root.page_scroll)
             .on_scroll_wheel(cx.listener(|_, _, _, cx| cx.notify()))
             .child(header(root, p, cx))
             .child(actions(root, p, cx))
@@ -50,7 +50,7 @@ fn header(root: &Root, p: &Page, cx: &mut Context<Root>) -> AnyElement {
     }
     if p.kind == "artist" && p.header && !p.image.is_empty() {
         return div().w_full().h(px(340.)).relative().overflow_hidden()
-            .child(img(SharedString::from(p.image.clone())).size_full().object_fit(ObjectFit::Cover))
+            .child(crate::ui::pic::pic(&p.image, px(0.)).size_full())
             .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(rgba(0x00000000), 0.4), linear_color_stop(rgba(0x000000CC), 1.))))
             .child(div().absolute().left_4().bottom_4().text_size(px(44.)).font_weight(FontWeight::BLACK).child(p.title.clone()))
             .into_any_element();

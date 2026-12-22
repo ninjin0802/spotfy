@@ -10,6 +10,7 @@ pub mod lyrics;
 pub mod menu;
 pub mod mini_player;
 pub mod page;
+pub mod pic;
 pub mod player;
 pub mod profile;
 pub mod queue;
@@ -65,4 +66,21 @@ pub fn sheet_body(root: &Root, sh: &sheet::Sheet, cx: &mut Context<Root>) -> Any
         return if root.colors.glass { sheet::floating(body, root.colors, cx) } else { sheet::sheet(None, body, root.colors, cx) };
     }
     sheet::sheet(None, create::create(root, cx), root.colors, cx)
+}
+
+#[cfg(test)]
+mod tests {
+    // gpui は初めのままだと、縦に流した動きを横の棚に（横の動きを縦の画面に）使う。付け忘れると棚が勝手に左右へ動く
+    #[test]
+    fn every_scroller_keeps_to_its_axis() {
+        for f in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/src/ui")).unwrap() {
+            let path = f.unwrap().path();
+            if path.ends_with("mod.rs") { continue; }
+            for (i, line) in std::fs::read_to_string(&path).unwrap().lines().enumerate() {
+                for call in ["overflow_x_scroll()", "overflow_y_scroll()"] {
+                    assert_eq!(line.matches(call).count(), line.matches(&format!("{call}.restrict_scroll_to_axis()")).count(), "{}:{}", path.display(), i + 1);
+                }
+            }
+        }
+    }
 }

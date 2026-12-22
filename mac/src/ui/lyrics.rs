@@ -56,6 +56,6 @@ pub fn full(root: &Root, s: &PlayerState, cx: &mut Context<Root>) -> AnyElement 
                 .child(div().text_size(px(14.)).font_weight(FontWeight::BOLD).text_color(rgb(0xFFFFFF)).truncate().child(s.title.clone()))
                 .child(div().text_size(px(12.)).text_color(rgba(0xFFFFFFCC)).truncate().child(s.artist.clone())))
             .child(div().w(px(40.))))
-        .child(div().id("lyrics-scroll").flex_1().min_h_0().overflow_y_scroll().track_scroll(&root.lyrics_scroll).px(px(24.)).py(px(24.)).children(lines))
+        .child(div().id("lyrics-scroll").flex_1().min_h_0().overflow_y_scroll().restrict_scroll_to_axis().track_scroll(&root.lyrics_scroll).px(px(24.)).py(px(24.)).children(lines))
         .into_any_element()
 }

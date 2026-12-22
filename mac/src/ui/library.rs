@@ -20,7 +20,7 @@ pub fn lib_cover(card: &Card, size: Option<f32>, c: Colors) -> AnyElement {
         _ => match size {
             Some(s) => cover(&card.image, s, card.round, c),
             None => base().bg(rgb(c.card2)).when(card.round, |d| d.rounded_full())
-                .when(!card.image.is_empty(), |d| d.child(gpui::img(SharedString::from(card.image.clone())).size_full().object_fit(gpui::ObjectFit::Cover).when(card.round, |i| i.rounded_full()).when(!card.round, |i| i.rounded(px(4.)))))
+                .when(!card.image.is_empty(), |d| d.child(crate::ui::pic::pic(&card.image, px(if card.round { 9999. } else { 4. })).size_full()))
                 .into_any_element(),
         },
     }
@@ -94,7 +94,7 @@ pub fn library(root: &Root, cx: &mut Context<Root>) -> AnyElement {
         })).into_any_element()
     };
 
-    div().id("library").size_full().overflow_y_scroll().pb_4()
+    div().id("library").size_full().overflow_y_scroll().restrict_scroll_to_axis().pb_4()
         .child(bar).child(chips)
         .child(div().mt(px(10.)).h(px(1.)).bg(rgb(c.card2)))
         .child(tools).child(body)

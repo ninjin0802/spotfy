@@ -47,7 +47,7 @@ pub fn sidebar(root: &Root, cx: &mut Context<Root>) -> gpui::AnyElement {
         .child(me)
         .children(tabs)
         .child(div().mx_4().my_2().h(px(1.)).bg(rgb(c.surface)))
-        .child(div().id("sidebar-library").flex_1().min_h_0().overflow_y_scroll().px_1().children(items))
+        .child(div().id("sidebar-library").flex_1().min_h_0().overflow_y_scroll().restrict_scroll_to_axis().px_1().children(items))
         .into_any_element()
 }
 
@@ -84,7 +84,7 @@ fn glass(root: &Root, cx: &mut Context<Root>) -> gpui::AnyElement {
     div().w(px(240.)).flex_none().h_full().p_2().child(
         div().size_full().flex().flex_col().rounded(px(18.)).overflow_hidden().bg(c.panel()).border_1().border_color(c.hairline()).shadow_lg()
             .child(super::window_drag(div().id("sidebar-top")).h(px(38.)).flex_none())
-            .child(div().id("sidebar-library").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(1.)).pb_2()
+            .child(div().id("sidebar-library").flex_1().min_h_0().overflow_y_scroll().restrict_scroll_to_axis().flex().flex_col().gap(px(1.)).pb_2()
                 .children(tabs)
                 .child(head(tr("ライブラリ", "Library"))).child(recent).children(kinds)
                 .child(head(tr("プレイリスト", "Playlists"))).children(lists))

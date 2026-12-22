@@ -110,7 +110,7 @@ fn lyrics(root: &Root, s: &PlayerState) -> AnyElement {
         Some(_) => vec![div().pt_6().text_size(px(17.)).text_color(rgba(0xFFFFFFB3)).child(tr("この曲の歌詞はありません", "No lyrics for this song")).into_any_element()],
         None => vec![],
     };
-    div().id("lyrics-pane").flex_1().min_h_0().w_full().overflow_y_scroll().track_scroll(&root.lyrics_scroll).children(lines).into_any_element()
+    div().id("lyrics-pane").flex_1().min_h_0().w_full().overflow_y_scroll().restrict_scroll_to_axis().track_scroll(&root.lyrics_scroll).children(lines).into_any_element()
 }
 
 /// シャッフル・リピートの四角いボタン（入っているときは白地）
@@ -141,7 +141,7 @@ fn queue(root: &Root, s: &PlayerState, cx: &mut Context<Root>) -> AnyElement {
             .child(toggle("gq-shuffle", "shuffle", s.shuffle, false).on_click(cx.listener(|this, _, _, cx| this.toggle_shuffle(cx))))
             .child(toggle("gq-repeat", "repeat", s.repeat > 0, s.repeat == 2).on_click(cx.listener(|this, _, _, cx| this.cycle_repeat(cx))))
             .child(toggle("gq-timer", "q/timer", root.timer_minutes_left().is_some(), false).on_click(cx.listener(|this, _, _, cx| this.open_sheet(crate::ui::sheet::Sheet::Timer, cx)))))
-        .child(div().id("queue-pane").flex_1().min_h_0().overflow_y_scroll().pt(px(6.)).children(rows))
+        .child(div().id("queue-pane").flex_1().min_h_0().overflow_y_scroll().restrict_scroll_to_axis().pt(px(6.)).children(rows))
         .into_any_element()
 }
 #[cfg(test)]

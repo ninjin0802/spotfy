@@ -24,7 +24,7 @@ fn board(c: Colors, cx: &mut Context<Root>, fill: impl FnOnce(gpui::Stateful<gpu
 pub fn sheet(title: Option<&str>, body: AnyElement, c: Colors, cx: &mut Context<Root>) -> AnyElement {
     board(c, cx, |d| d.max_h(gpui::relative(0.92)).pb_4()
         .when_some(title, |d, t| d.child(div().px_4().py_2().text_size(px(18.)).font_weight(FontWeight::BOLD).child(t.to_string())))
-        .child(div().id("sheet-body").flex_1().min_h_0().overflow_y_scroll().child(body)))
+        .child(div().id("sheet-body").flex_1().min_h_0().overflow_y_scroll().restrict_scroll_to_axis().child(body)))
 }
 
 /// Glass のメニュー：窓の真ん中に浮かべる（幅 320 まで）。後ろはぼかせないので、幕を濃くする
@@ -32,14 +32,14 @@ pub fn floating(body: AnyElement, c: Colors, cx: &mut Context<Root>) -> AnyEleme
     let veil = if c.light { rgba(0xF2F2F7E6) } else { rgba(0x000000D9) };
     div().id("sheet-scrim").absolute().inset_0().occlude().bg(veil).p_6().flex().items_center().justify_center()
         .on_click(cx.listener(|this, _, _, cx| { this.sheet = None; cx.notify(); }))
-        .child(div().id("sheet").w_full().max_w(px(320.)).max_h_full().overflow_y_scroll().on_click(|_, _, cx| cx.stop_propagation()).child(body))
+        .child(div().id("sheet").w_full().max_w(px(320.)).max_h_full().overflow_y_scroll().restrict_scroll_to_axis().on_click(|_, _, cx| cx.stop_propagation()).child(body))
         .into_any_element()
 }
 
 /// 窓の高さの 92% の板。上（head）と下（foot）は動かず、真ん中だけ流れる
 pub fn tall_sheet(head: AnyElement, body: AnyElement, foot: AnyElement, c: Colors, cx: &mut Context<Root>) -> AnyElement {
     board(c, cx, |d| d.h(gpui::relative(0.92)).child(head)
-        .child(div().id("sheet-body").flex_1().min_h_0().overflow_y_scroll().child(body))
+        .child(div().id("sheet-body").flex_1().min_h_0().overflow_y_scroll().restrict_scroll_to_axis().child(body))
         .child(foot))
 }
 

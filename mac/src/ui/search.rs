@@ -5,7 +5,7 @@ use crate::icons::icon;
 use crate::model::Card;
 use crate::theme::Colors;
 use crate::ui::parts::{chip, cover, hex};
-use gpui::{AnyElement, Context, FontWeight, SharedString, div, img, prelude::*, px, rgb};
+use gpui::{AnyElement, Context, FontWeight, SharedString, div, prelude::*, px, rgb};
 
 const FILTERS: [(&str, &str, &str); 6] = [("", "すべて", "All"), ("track", "曲", "Songs"), ("artist", "アーティスト", "Artists"), ("playlist", "プレイリスト", "Playlists"), ("album", "アルバム", "Albums"), ("show", "ポッドキャスト", "Podcasts")];
 
@@ -17,7 +17,7 @@ pub fn search(root: &Root, cx: &mut Context<Root>) -> AnyElement {
         .child(icon("search").size(px(if c.glass { 20. } else { 24. })).text_color(rgb(if c.glass { c.sub } else { c.on_accent })))
         .child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).text_color(rgb(if c.glass { c.sub } else { 0x6A6A6A })).child(tr("何を聴きたいですか？", "What do you want to listen to?")));
     if c.glass {
-        return div().id("search").size_full().overflow_y_scroll().pb(c.foot())
+        return div().id("search").size_full().overflow_y_scroll().restrict_scroll_to_axis().pb(c.foot())
             .child(super::glass::title(tr("検索", "Search"), None))
             .child(field)
             .when(!root.browse.is_empty(), |d| d.child(super::glass::section_title(tr("カテゴリーをブラウズ", "Browse Categories"), c)).child(super::glass::genre_tiles(&root.browse, c, cx)))
@@ -28,7 +28,7 @@ pub fn search(root: &Root, cx: &mut Context<Root>) -> AnyElement {
         let cells: Vec<_> = row.iter().map(|t| tile(t, c, cx)).collect();
         div().flex().gap_2().px_4().py_1().children(cells).when(row.len() == 1, |d| d.child(div().flex_1()))
     }).collect();
-    div().id("search").size_full().overflow_y_scroll().pb_4()
+    div().id("search").size_full().overflow_y_scroll().restrict_scroll_to_axis().pb_4()
         .child(div().px_4().pt_3().pb_3().text_size(px(24.)).font_weight(FontWeight::BOLD).child(tr("検索", "Search")))
         .child(field)
         .when(!root.browse.is_empty(), |d| d.child(div().h_4()))
@@ -42,7 +42,7 @@ fn tile(t: &Card, c: Colors, cx: &mut Context<Root>) -> gpui::Stateful<gpui::Div
         .bg(rgb(hex(&t.subtitle).unwrap_or(c.card2)))
         .on_click(cx.listener(move |this, _, _, cx| this.open(&uri, cx)))
         .child(div().pl_2().pt(px(6.)).pr(px(44.)).text_size(px(13.)).line_height(px(15.)).font_weight(FontWeight::BOLD).text_color(rgb(0xFFFFFF)).line_clamp(2).child(t.title.clone()))
-        .when(!t.image.is_empty(), |d| d.child(img(SharedString::from(t.image.clone())).absolute().right(px(-8.)).bottom(px(-6.)).size(px(42.)).rounded(px(3.)).object_fit(gpui::ObjectFit::Cover)))
+        .when(!t.image.is_empty(), |d| d.child(crate::ui::pic::pic(&t.image, px(3.)).absolute().right(px(-8.)).bottom(px(-6.)).size(px(42.))))
 }
 
 fn row(id: String, card: &Card, c: Colors, cx: &mut Context<Root>) -> gpui::Stateful<gpui::Div> {
@@ -91,6 +91,6 @@ fn typing(root: &Root, cx: &mut Context<Root>) -> AnyElement {
     };
     div().size_full().flex().flex_col()
         .child(bar)
-        .child(div().id("search-body").flex_1().min_h_0().overflow_y_scroll().pb(c.foot()).child(body))
+        .child(div().id("search-body").flex_1().min_h_0().overflow_y_scroll().restrict_scroll_to_axis().pb(c.foot()).child(body))
         .into_any_element()
 }

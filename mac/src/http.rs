@@ -23,9 +23,12 @@ pub fn read_limited(r: impl Read, max: usize) -> std::io::Result<Vec<u8>> {
 }
 
 fn fetch(url: &str) -> anyhow::Result<Vec<u8>> {
-    // リダイレクトは追わない（追った先が置き場の外になりうる）
-    let agent: ureq::Agent = ureq::Agent::config_builder().max_redirects(0).build().into();
-    let resp = agent.get(url).call()?;
+    // 証明書と接続を使い回す（1 枚ごとに作ると、そのたびに証明書を全部読む）
+    static AGENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| {
+        // リダイレクトは追わない（追った先が置き場の外になりうる）
+        ureq::Agent::config_builder().max_redirects(0).timeout_global(Some(std::time::Duration::from_secs(20))).build().into()
+    });
+    let resp = AGENT.get(url).call()?;
     Ok(read_limited(resp.into_body().into_reader(), MAX_BYTES)?)
 }
 

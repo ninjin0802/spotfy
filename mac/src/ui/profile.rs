@@ -80,7 +80,7 @@ pub fn profile(root: &Root, id: &str, cx: &mut Context<Root>) -> AnyElement {
             if !p.artists.is_empty() { rows.push(heading(tr("最近聴いたアーティスト", "Recently played artists"))); rows.extend(p.artists.iter().map(|card| row("pa", card, c, None, cx))); }
         }
     }
-    div().id("profile-scroll").size_full().overflow_y_scroll().bg(rgb(c.bg)).pb(c.foot()).children(rows).into_any_element()
+    div().id("profile-scroll").size_full().overflow_y_scroll().restrict_scroll_to_axis().bg(rgb(c.bg)).pb(c.foot()).children(rows).into_any_element()
 }
 
 /// フォロワー／フォロー中の一覧。右のボタンでフォローの切り替え
@@ -91,7 +91,7 @@ pub fn follows(root: &Root, id: &str, followers: bool, cx: &mut Context<Root>) -
         None if root.failed.contains(&key) => placeholder(tr("読み込めませんでした", "Couldn't load"), c),
         None => loading_dots(c, 300.),
         Some(l) if l.is_empty() => placeholder(if followers { tr("まだフォロワーはいません", "No followers yet") } else { tr("まだ誰もフォローしていません", "Not following anyone yet") }, c),
-        Some(l) => div().id("follows-scroll").flex_1().min_h_0().overflow_y_scroll().pb(c.foot())
+        Some(l) => div().id("follows-scroll").flex_1().min_h_0().overflow_y_scroll().restrict_scroll_to_axis().pb(c.foot())
             .children(l.iter().map(|card| {
                 // 一覧の pinned は、いまフォローしているか
                 let on = root.follow_on.get(&card.uri).copied().unwrap_or(card.pinned);

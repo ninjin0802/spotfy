@@ -13,7 +13,9 @@ use std::sync::OnceLock;
 #[link(name = "WebKit", kind = "framework")]
 unsafe extern "C" {}
 
-pub const HOME_URL: &str = "https://open.spotify.com/";
+/// 裏で開いておくページ。画面は自前で描くので、いちばん軽い設定のページにする
+/// （ホームを開くと、見えないカードのために WebContent が 250 MB ほど増える）
+pub const HOME_URL: &str = "https://open.spotify.com/preferences";
 pub const LOGIN_URL: &str = "https://accounts.spotify.com/login?continue=https%3A%2F%2Fopen.spotify.com%2F";
 const UA: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
 /// ページからの知らせの名前（shim.js の window.webkit.messageHandlers.spotfy）

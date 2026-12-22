@@ -46,10 +46,10 @@ pub fn home(root: &Root, cx: &mut Context<Root>) -> AnyElement {
     };
     if c.glass {
         // Glass（Apple Music）には絞り込みが無い
-        return div().id("home-scroll").size_full().overflow_y_scroll().pb(c.foot()).child(super::glass::title(tr("ホーム", "Home"), None)).child(body).into_any_element();
+        return div().id("home-scroll").size_full().overflow_y_scroll().restrict_scroll_to_axis().pb(c.foot()).child(super::glass::title(tr("ホーム", "Home"), None)).child(body).into_any_element();
     }
     div().size_full().flex().flex_col().child(header)
-        .child(div().id("home-scroll").flex_1().min_h_0().overflow_y_scroll().pb(px(170.)).child(body))
+        .child(div().id("home-scroll").flex_1().min_h_0().overflow_y_scroll().restrict_scroll_to_axis().pb(px(170.)).child(body))
         .into_any_element()
 }
 
@@ -78,7 +78,7 @@ fn feed_body(h: &HomeFeed, facet: &str, root: &Root, cx: &mut Context<Root>) -> 
                 .child(tr("ポッドキャストをブラウズ", "Browse podcasts")))
     });
     let shows = (!h.shows.is_empty()).then(|| {
-        div().id("shows").flex().gap_2().px_4().mt_4().overflow_x_scroll()
+        div().id("shows").flex().gap_2().px_4().mt_4().overflow_x_scroll().restrict_scroll_to_axis()
             .children(h.shows.iter().enumerate().map(|(i, card)| {
                 let uri = card.uri.clone();
                 div().id(("show", i)).flex_none().rounded(px(6.)).overflow_hidden().cursor_pointer().on_click(cx.listener(move |this, _, _, cx| this.open(&uri, cx))).child(cover(&card.image, 100., false, c))

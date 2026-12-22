@@ -148,7 +148,7 @@ pub fn settings(root: &Root, page: &str, cx: &mut Context<Root>) -> AnyElement {
                 .on_click(cx.listener(|this, _, window, cx| this.go_back(window, cx)))
                 .child(icon("back").size(px(24.)).text_color(rgb(c.fg))))
             .child(div().pl_2().text_size(px(17.)).font_weight(FontWeight::BOLD).child(title)))
-        .child(div().id("settings-scroll").flex_1().min_h_0().overflow_y_scroll().pb(c.foot())
+        .child(div().id("settings-scroll").flex_1().min_h_0().overflow_y_scroll().restrict_scroll_to_axis().pb(c.foot())
             .child(div().w_full().when(c.glass, |d| d.max_w(px(640.)).mx_auto()).children(rows)))
         .into_any_element()
 }

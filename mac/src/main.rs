@@ -1010,6 +1010,7 @@ fn cached(store: &Store, key: &str) -> Option<serde_json::Value> {
 
 impl Render for Root {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        ui::pic::next_frame(window, cx);
         // 前回の曲（起動したとき）も、変わった曲も、ここで色を読み始める（読み終えていれば何もしない）
         if let Some((uri, image)) = self.state.as_ref().map(|s| (s.uri.clone(), s.image.clone())) {
             self.want_art(&image, cx);

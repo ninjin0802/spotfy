@@ -4,7 +4,7 @@ use crate::model::{Card, Shelf, Track};
 use crate::i18n::tr;
 use crate::icons::icon;
 use crate::theme::Colors;
-use gpui::{Animation, AnimationExt as _, AnyElement, Context, ElementId, FontWeight, SharedString, div, img, prelude::*, px, rgb, rgba};
+use gpui::{Animation, AnimationExt as _, AnyElement, Context, ElementId, FontWeight, SharedString, div, prelude::*, px, rgb, rgba};
 use std::time::Duration;
 
 /// m:ss
@@ -19,8 +19,7 @@ pub fn cover(url: &str, size: f32, round: bool, c: Colors) -> AnyElement {
     let base = if round { base.rounded_full() } else { base.rounded(px(4.)) };
     if url.is_empty() { return base.into_any_element(); }
     // overflow_hidden は角丸で切らないので、画像にも角丸を付ける
-    let i = img(SharedString::from(url.to_string())).size_full().object_fit(gpui::ObjectFit::Cover);
-    base.child(if round { i.rounded_full() } else { i.rounded(px(4.)) }).into_any_element()
+    base.child(crate::ui::pic::pic(url, px(if round { 9999. } else { 4. })).size_full()).into_any_element()
 }
 
 /// 中央に Sub 15 の文字
@@ -62,7 +61,7 @@ pub fn shelf_row(key: &str, shelf: &Shelf, c: Colors, cx: &mut Context<Root>) ->
     });
     div().flex().flex_col().gap_3().mt_6()
         .when(!shelf.title.is_empty(), |d| d.child(div().px_4().text_size(px(22.)).font_weight(FontWeight::BOLD).child(shelf.title.clone())))
-        .child(div().id(ElementId::from(SharedString::from(format!("{key}-row")))).flex().gap(px(12.)).px_4().overflow_x_scroll().children(cards))
+        .child(div().id(ElementId::from(SharedString::from(format!("{key}-row")))).flex().gap(px(12.)).px_4().overflow_x_scroll().restrict_scroll_to_axis().children(cards))
         .into_any_element()
 }
 

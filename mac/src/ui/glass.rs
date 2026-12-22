@@ -8,14 +8,14 @@ use crate::theme::Colors;
 use crate::ui::library::lib_cover;
 use crate::ui::menu::MenuTarget;
 use crate::ui::parts::{hex, loading_dots, placeholder};
-use gpui::{AnyElement, App, ClickEvent, Context, FontWeight, ObjectFit, SharedString, Stateful, Window, div, img, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, rgba};
+use gpui::{AnyElement, App, ClickEvent, Context, FontWeight, SharedString, Stateful, Window, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, rgba};
 
 /// 角の丸い画像（無ければ Card2 の四角）。size が None なら幅いっぱいの正方形
 pub fn art(url: &str, size: Option<f32>, radius: f32, round: bool, c: Colors) -> gpui::Div {
     let r = px(if round { 9999. } else { radius });
     let d = div().flex_none().bg(rgb(c.card2)).rounded(r);
     let d = match size { Some(s) => d.size(px(s)), None => d.w_full().aspect_square() };
-    d.when(!url.is_empty(), |d| d.child(img(SharedString::from(url.to_string())).size_full().rounded(r).object_fit(ObjectFit::Cover)))
+    d.when(!url.is_empty(), |d| d.child(crate::ui::pic::pic(url, r).size_full()))
 }
 
 /// 大きな見出し（28 太字）。右に action。上に帯が無いので、ここをつかんで窓を動かせる
@@ -47,7 +47,7 @@ pub fn shelf(key: &str, s: &Shelf, c: Colors, cx: &mut Context<Root>) -> AnyElem
     });
     div().flex().flex_col()
         .when(!s.title.is_empty(), |d| d.child(section_title(&s.title, c)))
-        .child(div().id(SharedString::from(format!("{key}-row"))).flex().gap_3().px(px(20.)).overflow_x_scroll().children(cards))
+        .child(div().id(SharedString::from(format!("{key}-row"))).flex().gap_3().px(px(20.)).overflow_x_scroll().restrict_scroll_to_axis().children(cards))
         .into_any_element()
 }
 
@@ -60,13 +60,13 @@ pub fn picks(items: &[Card], root: &Root, cx: &mut Context<Root>) -> AnyElement 
             .child(div().h(px(24.)).pl(px(2.)).text_size(px(13.)).text_color(rgb(c.sub)).truncate().child(card.subtitle.clone()))
             .child(div().id(("pick", i)).w_full().h(px(330.)).relative().rounded(px(16.)).bg(rgb(color)).cursor_pointer()
                 .on_click(cx.listener(move |this, _, _, cx| this.open(&uri, cx)))
-                .when(!card.image.is_empty(), |d| d.child(img(SharedString::from(card.image.clone())).w_full().h(px(250.)).rounded_t(px(16.)).object_fit(ObjectFit::Cover)))
+                .when(!card.image.is_empty(), |d| d.child(crate::ui::pic::pic(&card.image, gpui::Corners { top_left: px(16.), top_right: px(16.), ..Default::default() }).w_full().h(px(250.))))
                 .child(div().absolute().top(px(170.)).left_0().right_0().h(px(81.)).bg(linear_gradient(180., linear_color_stop(rgba(color << 8), 0.), linear_color_stop(rgb(color), 1.))))
                 .child(div().absolute().bottom_0().left_0().right_0().px_4().py(px(18.)).text_center().text_size(px(17.)).line_height(px(21.)).font_weight(FontWeight::BOLD).text_color(rgb(0xFFFFFF)).line_clamp(2).child(card.title.clone())))
     });
     div().flex().flex_col()
         .child(section_title(tr("あなたへのおすすめ", "Top Picks for You"), c))
-        .child(div().id("picks").flex().gap_3().px(px(20.)).overflow_x_scroll().children(cards))
+        .child(div().id("picks").flex().gap_3().px(px(20.)).overflow_x_scroll().restrict_scroll_to_axis().children(cards))
         .into_any_element()
 }
 
@@ -76,7 +76,7 @@ pub fn genre_tiles(tiles: &[Card], c: Colors, cx: &mut Context<Root>) -> AnyElem
         let uri = t.uri.clone();
         div().id(SharedString::from(format!("gt-{}", t.uri))).min_w_0().h(px(125.)).rounded(px(12.)).relative().cursor_pointer().bg(rgb(hex(&t.subtitle).unwrap_or(c.card2)))
             .on_click(cx.listener(move |this, _, _, cx| this.open(&uri, cx)))
-            .when(!t.image.is_empty(), |d| d.child(img(SharedString::from(t.image.clone())).absolute().top(px(10.)).right(px(10.)).size(px(56.)).rounded(px(6.)).object_fit(ObjectFit::Cover)))
+            .when(!t.image.is_empty(), |d| d.child(crate::ui::pic::pic(&t.image, px(6.)).absolute().top(px(10.)).right(px(10.)).size(px(56.))))
             .child(div().absolute().left_0().right_0().bottom_0().p_3().text_size(px(15.)).font_weight(FontWeight::BOLD).text_color(rgb(0xFFFFFF)).line_clamp(2).child(t.title.clone()))
     });
     div().grid().grid_cols(3).gap(px(10.)).px_4().children(tiles).into_any_element()
@@ -86,7 +86,7 @@ pub fn genre_tiles(tiles: &[Card], c: Colors, cx: &mut Context<Root>) -> AnyElem
 pub fn browse(root: &Root, cx: &mut Context<Root>) -> AnyElement {
     let c = root.colors;
     let fresh = root.news.get("music").filter(|l| !l.is_empty()).map(|l| Shelf { title: tr("新着", "New releases").into(), items: l.clone(), feed: false });
-    div().id("browse").size_full().overflow_y_scroll().pb(c.foot())
+    div().id("browse").size_full().overflow_y_scroll().restrict_scroll_to_axis().pb(c.foot())
         .child(title(tr("見つける", "New"), None))
         .children(fresh.map(|s| shelf("fresh", &s, c, cx)))
         .when(!root.browse.is_empty(), |d| d
@@ -121,7 +121,7 @@ pub fn library(root: &Root, cx: &mut Context<Root>) -> AnyElement {
     });
     let add = div().id("lib-add").p_2().cursor_pointer().on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation()).on_click(cx.listener(|this, _, _, cx| this.open_create(cx)))
         .child(icon("add").size(px(20.)).text_color(rgb(c.accent))).into_any_element();
-    div().id(SharedString::from(format!("glass-lib-{}", root.lib.filter.unwrap_or("")))).size_full().overflow_y_scroll().pb(c.foot())
+    div().id(SharedString::from(format!("glass-lib-{}", root.lib.filter.unwrap_or("")))).size_full().overflow_y_scroll().restrict_scroll_to_axis().pb(c.foot())
         .child(title(kind.map_or(tr("最近追加した項目", "Recently Added"), |(_, label, _)| label), Some(add)))
         .child(div().grid().grid_cols(4).gap_x(px(16.)).gap_y(px(18.)).px(px(20.)).pt_2().children(grid))
         .into_any_element()
@@ -213,7 +213,7 @@ pub fn page(root: &Root, uri: &str, cx: &mut Context<Root>) -> AnyElement {
         .child(pill("pill-shuffle", "shuffle", tr("シャッフル", "Shuffle"), play(p, true, cx))));
     let head = if photo {
         div().w_full().h(px(360.)).relative()
-            .child(img(SharedString::from(p.image.clone())).size_full().object_fit(ObjectFit::Cover))
+            .child(crate::ui::pic::pic(&p.image, px(0.)).size_full())
             .child(div().absolute().inset_0().bg(linear_gradient(180., linear_color_stop(rgba(0), 0.55), linear_color_stop(rgba(0x0000008C), 1.))))
             .child(div().absolute().left(px(20.)).right(px(90.)).bottom(px(20.)).text_size(px(34.)).line_height(px(40.)).font_weight(FontWeight::BOLD).text_color(rgb(0xFFFFFF)).line_clamp(2).child(p.title.clone()))
             .child(div().id("page-play").absolute().right_4().bottom_4().size(px(52.)).rounded_full().bg(rgb(c.accent)).flex().items_center().justify_center().cursor_pointer()
@@ -240,7 +240,7 @@ pub fn page(root: &Root, uri: &str, cx: &mut Context<Root>) -> AnyElement {
                 .children(pills))
     };
     div().size_full().relative()
-        .child(div().id("page-scroll").size_full().overflow_y_scroll().track_scroll(&root.page_scroll)
+        .child(div().id("page-scroll").size_full().overflow_y_scroll().restrict_scroll_to_axis().track_scroll(&root.page_scroll)
             .on_scroll(cx.listener(|_, _, _, cx| cx.notify()))
             .child(head)
             .when(photo && !p.tracks.is_empty(), |d| d.child(div().pl(px(20.)).pt_1().pb(px(6.)).text_size(px(17.)).font_weight(FontWeight::BOLD).child(tr("トップソング", "Top Songs"))))

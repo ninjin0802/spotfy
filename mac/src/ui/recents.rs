@@ -49,7 +49,7 @@ pub fn recents(root: &Root, cx: &mut Context<Root>) -> AnyElement {
                 let sub = if r.artist.is_empty() { kind_label(&r.uri).to_string() } else { format!("{} • {}", kind_label(&r.uri), r.artist) };
                 rows.push(row(format!("recent-{}", r.uri), image, &r.title, sub, c, r.uri.clone(), cx));
             }
-            div().id("recents-scroll").flex_1().min_h_0().overflow_y_scroll().pb(c.foot()).children(rows).into_any_element()
+            div().id("recents-scroll").flex_1().min_h_0().overflow_y_scroll().restrict_scroll_to_axis().pb(c.foot()).children(rows).into_any_element()
         }
     };
     div().size_full().flex().flex_col().bg(rgb(c.bg)).child(header(tr("最近", "Recents"), c.fg, cx)).child(body).into_any_element()
@@ -66,7 +66,7 @@ pub fn whats_new(root: &Root, cx: &mut Context<Root>) -> AnyElement {
         None if root.failed.contains(&key) => placeholder(tr("読み込めませんでした", "Couldn't load"), c),
         None => loading_dots(c, 300.),
         Some(l) if l.is_empty() => placeholder(tr("フォロー中のアーティストや番組の新着はまだありません", "No new releases from artists and shows you follow yet"), c),
-        Some(l) => div().id("news-scroll").flex_1().min_h_0().overflow_y_scroll().pb(c.foot())
+        Some(l) => div().id("news-scroll").flex_1().min_h_0().overflow_y_scroll().restrict_scroll_to_axis().pb(c.foot())
             .children(l.iter().map(|card: &Card| crate::ui::parts::feed_card(&format!("news-{}", card.uri), card, "", root, cx)))
             .into_any_element(),
     };
