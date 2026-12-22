@@ -1,5 +1,5 @@
 // 裏で Spotify Web Player を動かす WKWebView。gpui の窓に NativeView として置く
-use block2::RcBlock;
+use block2::{Block, RcBlock};
 use futures::channel::{mpsc, oneshot};
 use gpui::{App, NativeView, Window};
 use objc2::rc::{Allocated, Retained};
@@ -145,6 +145,9 @@ impl Web {
     }
 }
 
+/// WebView の中で開いてよい行き先か。ほかのスキームを通すと、WebKit が確かめずにほかのアプリを開く
+fn opens_inside(scheme: &str) -> bool { ["https", "http", "about", "blob", "data"].iter().any(|s| scheme.eq_ignore_ascii_case(s)) }
+
 /// ページからの知らせを受け取るオブジェクト。open.spotify.com のメインフレームから来た文字列だけを通す。
 /// ページのプロセスが落ちたときも、ここから CRASHED を流す（navigationDelegate を兼ねる）
 fn receiver(sender: mpsc::UnboundedSender<String>) -> Retained<AnyObject> {
@@ -156,6 +159,22 @@ fn receiver(sender: mpsc::UnboundedSender<String>) -> Retained<AnyObject> {
     }
     extern "C" fn crashed(this: &AnyObject, _: Sel, _: *mut AnyObject) {
         if let Some(sender) = sender_of(this) { sender.unbounded_send(CRASHED.into()).ok(); }
+    }
+    extern "C" fn decide(_: &AnyObject, _: Sel, _: *mut AnyObject, action: *mut AnyObject, prefs: *mut AnyObject, answer: &Block<dyn Fn(isize, *mut AnyObject)>) {
+        // SAFETY: WebKit は生きている WKNavigationAction と WKWebpagePreferences を渡す
+        let policy = unsafe {
+            let request: Retained<AnyObject> = msg_send![action, request];
+            let url: Option<Retained<NSURL>> = msg_send![&*request, URL];
+            let text = |s: Option<Retained<NSString>>| s.map(|s| s.to_string()).unwrap_or_default();
+            let scheme = text(url.as_ref().and_then(|u| u.scheme()));
+            // Web Player は JIT 無しで動かす（ロックダウンモード。WebContent が 300 MB から 150 MB に減る）。ログインのページはふつうに動かす
+            if text(url.as_ref().and_then(|u| u.host())) == "open.spotify.com" && msg_send![prefs, respondsToSelector: sel!(setLockdownModeEnabled:)] {
+                let _: () = msg_send![prefs, setLockdownModeEnabled: true];
+            }
+            opens_inside(&scheme) as isize
+        };
+        // WKNavigationActionPolicy：1 が開く、0 がやめる
+        answer.call((policy, prefs));
     }
     extern "C" fn received(this: &AnyObject, _: Sel, _: *mut AnyObject, message: *mut AnyObject) {
         let Some(sender) = sender_of(this) else { return };
@@ -184,6 +203,8 @@ fn receiver(sender: mpsc::UnboundedSender<String>) -> Retained<AnyObject> {
         unsafe { b.add_method(sel!(userContentController:didReceiveScriptMessage:), received as extern "C" fn(_, _, _, _)) };
         // SAFETY: WKNavigationDelegate の -webViewWebContentProcessDidTerminate: と同じ形
         unsafe { b.add_method(sel!(webViewWebContentProcessDidTerminate:), crashed as extern "C" fn(_, _, _)) };
+        // SAFETY: WKNavigationDelegate の -webView:decidePolicyForNavigationAction:preferences:decisionHandler: と同じ形
+        unsafe { b.add_method(sel!(webView:decidePolicyForNavigationAction:preferences:decisionHandler:), decide as extern "C" fn(_, _, _, _, _, _)) };
         b.register()
     });
     // SAFETY: NSObject から作ったクラス。WebView がアプリの間ずっと持つので、送り口は解放しない
@@ -194,5 +215,14 @@ fn receiver(sender: mpsc::UnboundedSender<String>) -> Retained<AnyObject> {
             ivar.load_ptr::<*mut c_void>(&r).write(Box::into_raw(Box::new(sender)).cast());
         }
         r
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn other_apps_are_not_opened() {
+        for ok in ["https", "HTTP", "about", "blob", "data"] { assert!(super::opens_inside(ok), "{ok}"); }
+        for ng in ["spotify", "intent", "file", "mailto", "x-apple.systempreferences", ""] { assert!(!super::opens_inside(ng), "{ng}"); }
     }
 }

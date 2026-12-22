@@ -1,6 +1,5 @@
-// 画像を読む口。gpui の img(url) がここを通る。Spotify の画像の置き場だけを https で読み、Cookie・認証は送らない
-use gpui::http_client::{AsyncBody, HttpClient, Request, Response, Url, http::HeaderValue};
-use futures::future::BoxFuture;
+// 画像を読む口。Spotify の画像の置き場だけを https で読み、Cookie・認証は送らない
+use gpui::http_client::Url;
 use std::io::Read;
 
 /// 1 枚の上限
@@ -32,31 +31,10 @@ fn fetch(url: &str) -> anyhow::Result<Vec<u8>> {
     Ok(read_limited(resp.into_body().into_reader(), MAX_BYTES)?)
 }
 
-/// 置き場の中の画像だけ読む（ジャケットの色を出すため）
+/// 置き場の中の画像だけ読む
 pub fn fetch_image(url: &str) -> anyhow::Result<Vec<u8>> {
     if !allowed(url) { anyhow::bail!("読まない URL"); }
     fetch(url)
-}
-
-pub struct ImageClient;
-
-impl HttpClient for ImageClient {
-    fn user_agent(&self) -> Option<&HeaderValue> { None }
-    fn proxy(&self) -> Option<&Url> { None }
-    fn send(&self, req: Request<AsyncBody>) -> BoxFuture<'static, anyhow::Result<Response<AsyncBody>>> {
-        let url = req.uri().to_string();
-        let (tx, rx) = futures::channel::oneshot::channel();
-        if allowed(&url) {
-            // shortcut: 1 枚ごとにスレッドを立てる。画面に何百枚も出して重くなったら、決まった数のスレッドで回す
-            std::thread::spawn(move || { let _ = tx.send(fetch(&url)); });
-        } else {
-            let _ = tx.send(Err(anyhow::anyhow!("読まない URL")));
-        }
-        Box::pin(async move {
-            let bytes = rx.await??;
-            Ok(Response::builder().status(200).body(AsyncBody::from(bytes))?)
-        })
-    }
 }
 
 #[cfg(test)]

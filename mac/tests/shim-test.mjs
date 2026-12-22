@@ -21,13 +21,14 @@ function page({ fetchImpl, settings } = {}) {
   const nativeSession = { native: true, handlers, positions, set, metadata: null, playbackState: 'none',
     setActionHandler(a, h) { handlers[a] = h; set.push(a); },
     setPositionState(st) { if (!(st.duration >= 0) || st.position > st.duration) throw new TypeError('bad position'); positions.push({ ...st }); } };
-  const calls = [];
+  const calls = [], added = [];
   const navigator = {};
   Object.defineProperty(navigator, 'mediaSession', { get: () => nativeSession, configurable: true });
   const HTMLMediaElement = mediaElement();
   // 実際に鳴る音量（shim が包む前の読み方）
   const real = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume').get;
   const window = {
+    document: { createElement: (tag) => ({ tag }), documentElement: { appendChild: (e) => added.push(e) } },
     HTMLMediaElement, navigator, Response, Headers, Request, console, JSON, Promise, URL,
     webkit: { messageHandlers: { spotfy: { postMessage: (m) => posted.push(JSON.parse(m)) } } },
     fetch: (url, init) => { fetched.push({ url: String(url), init }); return fetchImpl ? fetchImpl(url, init) : Promise.resolve(new Response('{"ok":1}', { status: 200, headers: { 'content-type': 'application/json' } })); },
@@ -42,7 +43,7 @@ function page({ fetchImpl, settings } = {}) {
   vm.runInContext(SHIM, window, { filename: 'shim.js' });
   const shimNative = window.__native;
   vm.runInContext(POLYFILL, window, { filename: 'polyfill.js' });
-  return { window, posted, fetched, shimNative, nativeSession, calls, audio: () => new HTMLMediaElement(), real: (el) => real.call(el) };
+  return { window, posted, fetched, shimNative, nativeSession, calls, added, audio: () => new HTMLMediaElement(), real: (el) => real.call(el) };
 }
 
 const URL_DEV = 'https://gew4-spclient.spotify.com/connect-state/v1/devices/hobs_abc';
@@ -171,6 +172,12 @@ const tests = {
       assert.throws(() => { a.volume = 1.5; }, { name: 'RangeError' });
       assert.equal(a.volume, 1);
     }
+  },
+  // 見えないページを描かせない（描くと、その分のメモリをアプリが持つ）
+  async page_is_not_painted() {
+    const [style] = page().added;
+    assert.equal(style?.tag, 'style');
+    assert.match(style.textContent, /body\s*\{\s*display:\s*none/);
   },
   async webkit_session_actions() {
     const p = page();
