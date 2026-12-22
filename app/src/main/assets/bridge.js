@@ -1142,18 +1142,18 @@
       });
     }).catch(fail);
   }
-  // 次に読み込む曲。曲の終わりの行き先が広告のことがある（中身の無い枠 noManifest なら、Web Player が飛ばして次の曲へ進む）。
-  // 広告の先は決まっていない（広告のあとで並びを取り直す）ので、そのときは「次へ」ボタンの行き先（次の曲）を読む。
-  // 読まずに任せると、広告と次の曲の読み込みのあいだ無音になる
+  // 次に読み込む曲。曲の終わりの行き先が広告のときは、Web Player が持つ並び（広告も入っている）から、広告の先の曲を探して読む。
+  // 広告は 2 本以上続くことがあり、「次へ」ボタンの行き先も広告のことがある。読まずに任せると、広告のあいだ無音になる
   function seamPeekNext(list) {
     var opts = { reason: 'trackdone', listConstants: {} };
     return Promise.resolve(list.peekNext(opts)).then(function (next) {
-      if (!next || !next.isAd) return next;
-      // 広告を流す設定なら、本物の広告より先に次の曲を鳴らさない
-      if (!next.noManifest && !adBlockingEnabled()) return next;
-      pageDebug('seamless.preload', 'over-ad noManifest=' + !!next.noManifest);
-      var cur = list._currentState, skip = cur && cur.transitions && cur.transitions.skip_next;
-      return skip ? list._transitionTo(opts, skip, true) : next;
+      // 広告を流す設定なら、広告より先に次の曲を鳴らさない
+      if (!next || !next.isAd || !adBlockingEnabled()) return next;
+      var sm = list._stateMachine || {}, up = seamUpcoming();
+      var uris = (sm.states || []).map(function (x) { var t = sm.tracks[x.track]; return t && t.metadata && t.metadata.uri || ''; });
+      var at = up ? uris.indexOf(up) : -1;
+      pageDebug('seamless.preload', 'over-ad at=' + at + ' of ' + uris.map(function (u) { return u.split(':')[1] || '?'; }).join(','));
+      return at < 0 ? next : list._transitionTo(opts, { state_index: at, paused: false }, true);
     });
   }
   // Web Player が次に流す曲

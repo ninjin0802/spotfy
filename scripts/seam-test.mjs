@@ -24,7 +24,7 @@ const VOLUME = 0.8;
 //   adBefore: { index, secs }：Web Player が index の曲へ進む前に、この長さの広告を流す（並びには出てこない。曲の終わりに差し込まれる）
 //   unmuteAfterAd: true なら、広告のあとで次の曲を読み込むとき、Web Player が 1 台目の消音を外す
 //   playWhenReady: true なら、1 台目は鳴らせるようになるまで止まったまま待つ
-//   adPeek: 'skip'・'stuck' なら、広告の前の曲で次を尋ねると、曲ではなく広告が返る。'skip' は「次へ」の行き先から次の曲が分かり、'stuck' は分からない（2 台目で重ねられない）
+//   adPeek: 'skip'・'stuck' なら、広告の前の曲で次を尋ねると、曲ではなく広告が返る。'skip' は「次へ」の行き先が次の曲、'two' はそれも広告で並びの先に次の曲があり、'stuck' は分からない（2 台目で重ねられない）
 //   adblock: false なら、設定の「広告の処理」をオフにする
 //   setupMs: 2 台目の再生器を組み立てる処理（再生要素・MediaSource を作って鍵の仕組みに付ける）の重さ。終わるとすぐ鍵の要求を作る
 //   genMs: 鍵の要求を作る処理の重さ（端末が忙しいと 0.4 秒を超える）
@@ -188,9 +188,11 @@ function run(opts = {}) {
     positionAsOfTimestamp: main._t * 1000, timestamp: now, duration: (adFor >= 0 ? W.adBefore.secs : tracks[index].secs) * 1000,
   });
   const loadedList = {
-    peekNext: () => Promise.resolve(W.adPeek && W.adBefore && W.adBefore.index === index + 1 && !adDone ? { uri: 'spotify:ad:' + (index + 1), isAd: true, playable: true } : tracks[index + 1] ? { uri: tracks[index + 1].uri, fileId: 'f' + (index + 1), isAd: false, playable: true, secs: tracks[index + 1].secs } : null),
-    get _currentState() { return W.adPeek === 'stuck' ? { transitions: {} } : { transitions: { skip_next: { to: index + 1 } } }; },
-    _transitionTo: (opts, t) => Promise.resolve({ uri: tracks[t.to].uri, fileId: 'f' + t.to, isAd: false, playable: true, secs: tracks[t.to].secs }),
+    peekNext: () => Promise.resolve(W.adPeek && W.adBefore && W.adBefore.index === index + 1 && !adDone ? { uri: 'spotify:ad:' + (index + 1), isAd: true, playable: true, noManifest: true } : tracks[index + 1] ? { uri: tracks[index + 1].uri, fileId: 'f' + (index + 1), isAd: false, playable: true, secs: tracks[index + 1].secs } : null),
+    // 本物と同じく、広告を含む並びを持つ：0 = いまの曲、1・2 = 広告、3 = 次の曲。'skip' は「次へ」の行き先が次の曲、'two' はそれも広告、'stuck' は並びに次の曲が無い
+    get _stateMachine() { const st = [index, 'ad', 'ad', index + 1].slice(0, W.adPeek === 'stuck' ? 3 : 4); return { states: st.map((_, i) => ({ track: i })), tracks: st.map((t) => ({ metadata: { uri: t === 'ad' ? 'spotify:ad:x' : tracks[t] && tracks[t].uri } })) }; },
+    get _currentState() { return { transitions: { skip_next: { state_index: W.adPeek === 'skip' ? 3 : 2 } } }; },
+    _transitionTo: (opts, t) => Promise.resolve(t.state_index === 3 ? { uri: tracks[index + 1].uri, fileId: 'f' + (index + 1), isAd: false, playable: true, secs: tracks[index + 1].secs } : { uri: 'spotify:ad:x', isAd: true, playable: true, noManifest: true }),
   };
   const services = {
     PlayerAPI: {
@@ -440,6 +442,12 @@ for (const xf of [3, 9, 12]) await test(`クロスフェード：次の行き先
   assertJoined(s, 1); assertNoGap(s); assertNoClick(s); assertContinuous(s);
   const lap = assertFades(s, 'spotify:track:A', 'spotify:track:B');
   assert(Math.abs(lap - xf) < 0.3, `重なったのが ${lap.toFixed(2)} 秒（設定は ${xf} 秒）`);
+});
+await test('クロスフェード：広告が 2 本並び、「次へ」の行き先も広告でも、その先の曲を先読みして無音なしで重ねる', async () => {
+  const s = run({ xf: 9, adBefore: { index: 1, secs: 30 }, adPeek: 'two' });
+  await s.until(() => s.index === 1 && !s.onAd && s.main._t > 25, 120);
+  assertJoined(s, 1); assertNoGap(s); assertNoClick(s); assertContinuous(s);
+  assertFades(s, 'spotify:track:A', 'spotify:track:B');
 });
 await test('ギャップレス：次の行き先が本物の広告でも、次の曲を先読みして、無音なしでつなぐ', async () => {
   const s = run({ xf: 0, adBefore: { index: 1, secs: 30 }, adPeek: 'skip' });
