@@ -12,7 +12,7 @@
 <div class="ver">バージョン 2.4.2</div><ol><li><a href="index.html">spotfy 仕様書</a></li><li><a href="01-overview.html">1. 概要</a></li><li><a href="02-architecture.html">2. アーキテクチャ</a></li><li><a href="03-directory.html">3. ディレクトリ構成</a></li><li><a href="04-android-host.html">4. Android ホスト</a></li><li><a href="05-bridge.html">5. ブリッジ</a></li><li><a href="06-ui.html">6. 画面（UI）</a></li><li><a href="07-playback.html">7. 再生と広告</a></li><li><a href="08-update.html">8. アプリ内アップデート</a></li><li><a href="09-settings-i18n.html">9. 設定と多言語</a></li><li><a href="10-diagnostics.html">10. 診断とログ</a></li><li><a href="11-build-release.html">11. ビルドとリリース</a></li><li><a href="12-security.html">12. セキュリティと制約</a></li><li><a href="13-mac-host.html" class="on">13. macOS ホスト</a></li></ol></nav>
 <main>
 <h1>13. macOS ホスト</h1>
-<p class="lead">Mac で同じしくみを動かす <code>mac/</code>（Rust・gpui）。利用者が自分の Mac で使うためのもので、配布はしない。</p>
+<p class="lead">Mac で同じしくみを動かす <code>mac/</code>（Rust・gpui）。Apple シリコンの Mac 向けに、GitHub Releases で zip を配る（署名と公証はしない）。</p>
 
 <h2>13.1 しくみ</h2>
 <p>gpui の窓の中に、見えない WKWebView（objc2 で直接作る）を子として置き、Spotify Web Player を動かす。ログインしていないあいだと、ログインしていても open.spotify.com の外へ移されたあいだは、WebView を窓いっぱいに出す。ページのプロセス（WebContent）が落ちたら、ページを読み直す（Android の <code>onRenderProcessGone</code> と同じ）。画面は gpui で描き、データの取得と再生の操作は Android と同じ <code>bridge.js</code> に任せる。</p>
@@ -96,11 +96,19 @@
 <h2>13.5 既知の制約</h2>
 <ul>
 <li>DRM は FairPlay（Widevine は無い）。UA は Safari を名乗る</li>
-<li>WebKit は、ほかの要素が鳴っているあいだ、音ありの <code>play()</code> を <code>NotAllowedError</code> で断る。ギャップレスの 2 台目はこれに当たる（直すのは段階 5）</li>
+<li>WebKit は、ほかの要素が鳴っているあいだ、音ありの <code>play()</code> を <code>NotAllowedError</code> で断る。ギャップレスの 2 台目はこれに当たるので、断られたときだけ音量 0 で始めて戻す（<a href="07-playback.html">7.4</a>）</li>
 <li>JIT を使わないモードでは、ページの <code>AudioContext</code> と <code>WebAssembly</code> も無くなる。Web Player の音の加工（音量の正規化）は、普通のモードでも Mac では動いていなかった（2026-12-22 に再生中の <code>_audioProcessor</code> で確かめた）ので、失うものは無い</li>
 <li>非公開の設定は、macOS の更新で無くなることがある</li>
 <li>ジャンルのタイルの画像は回さない（gpui の画像は回せない）</li>
-<li>版の番号は <code>mac/Cargo.toml</code> の <code>version</code>。<code>VERSION</code>・<code>MIN_VERSION</code>・<code>release.sh</code> とは別</li>
+<li>アプリ内アップデートは無い</li>
+</ul>
+
+<h2>13.6 配布</h2>
+<ul>
+<li><code>scripts/mac-app.sh</code> が <code>spotfy.app</code>（<code>com.ninjin.spotfy.mac</code>、macOS 13 以降、arm64）を作り、<code>build/spotfy-mac-&lt;版&gt;.zip</code> にまとめる。版はルートの <code>VERSION</code> で、Android と同じ</li>
+<li>Apple の開発者の署名と公証はせず、その場しのぎの署名（ad-hoc）だけを付ける。入れた人は、最初の 1 回だけシステム設定の「このまま開く」を押す</li>
+<li>実行ファイルに、ビルドしたパソコンのホームのパスを残さない（残っていたら止まる）。使っているライブラリのライセンスは <code>Contents/Resources/LICENSES.txt</code> に入れる</li>
+<li><code>MAC=1 scripts/release.sh</code> で、APK と同じリリースに zip も上げる。Android のアプリは releases/latest の APK を見に行くので、Mac 版だけのリリースは作らない</li>
 </ul>
 
 <div class="pager"><a href="12-security.html">← 12. セキュリティと制約</a><span></span></div>

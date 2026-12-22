@@ -6,15 +6,15 @@
 
 **Spotify Web Player を、公式アプリのような操作感で。**
 
-ネイティブ UI × Web Player の再生エンジンで動く、非公式の Android アプリ
+ネイティブ UI × Web Player の再生エンジンで動く、非公式の Android・Mac アプリ
 
 [![Release](https://img.shields.io/github/v/release/ninjin0802/spotfy?label=release&color=1ed760)](https://github.com/ninjin0802/spotfy/releases/latest)
 [![CI](https://github.com/ninjin0802/spotfy/actions/workflows/ci.yml/badge.svg)](https://github.com/ninjin0802/spotfy/actions/workflows/ci.yml)
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7f52ff?logo=kotlin&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-Apple%20silicon-000000?logo=apple&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-### [⬇ 最新の APK をダウンロード](https://github.com/ninjin0802/spotfy/releases/latest) ・ [📖 取扱説明書](docs/manual.md)
+### [⬇ 最新版をダウンロード](https://github.com/ninjin0802/spotfy/releases/latest) ・ [📖 取扱説明書](docs/manual.md)
 
 **日本語** ・ [English](README.en.md)
 
@@ -32,9 +32,9 @@
 <tr>
 <td width="50%" valign="top">
 
-### 📱 公式アプリに近い操作感
-画面はすべて Jetpack Compose で描いたネイティブ UI。
-ホーム・検索・ライブラリ・プレーヤーを、スマホに合った見た目と動きで使えます。
+### 📱 スマホでも Mac でもネイティブ
+画面は Web ページではなく、Android は Jetpack Compose、Mac は Rust（gpui）で描いています。
+ホーム・検索・ライブラリ・プレーヤーを、それぞれに合った見た目と動きで使えます。
 
 </td>
 <td width="50%" valign="top">
@@ -42,7 +42,21 @@
 ### ⏩ 広告は 2〜3 秒で終わる
 広告の間はミュートし、16 倍速で最後まで再生。
 30 秒の広告がほぼ一瞬で終わります（設定でオン／オフ）。
-ギャップレス・クロスフェードのときは、曲と曲のあいだに広告が入っても次の曲が鳴り続けます。
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### 🪶 Mac 版は軽い
+ホームを出したままのメモリは約 260 MB。同じ Mac で測った公式アプリは約 820 MB でした。<br><sub>2026 年 12 月、macOS 27 で測定。使い方で変わります</sub>
+
+</td>
+<td width="50%" valign="top">
+
+### 🎨 選べる見た目
+Spotify らしい Classic と、Apple Music 風の Glass。
+アクセントカラー 9 色と AMOLED ブラックも選べます。
 
 </td>
 </tr>
@@ -57,8 +71,8 @@
 <td width="50%" valign="top">
 
 ### 🛟 壊れても気づける
-Spotify 側の更新で使えない機能が出ると、設定画面でお知らせ。
-デバッグログをワンタップで共有できます。
+Spotify 側の更新で使えない機能が出ると、Android 版は設定画面でお知らせ。
+デバッグログもすぐ取り出せます。
 
 </td>
 </tr>
@@ -66,7 +80,58 @@ Spotify 側の更新で使えない機能が出ると、設定画面でお知ら
 
 <br>
 
+## 📦 インストール
+
+| | 必要なもの | ダウンロードするファイル |
+|:--|:--|:--|
+| 📱 **[Android](#android)** | Android 8.0 以降 | `spotfy-<版>.apk` |
+| 💻 **[Mac](#mac)** | Apple シリコン（M1 以降）・macOS 13 以降 | `spotfy-mac-<版>.zip` |
+
+どちらも [**Releases**](https://github.com/ninjin0802/spotfy/releases/latest) にあります。Spotify の無料アカウントでも使えます。
+
+### Android
+
+1. `spotfy-<版>.apk` をダウンロードする
+2. 端末で開いてインストールする（初回は「提供元不明のアプリ」の許可が必要です）
+3. アプリを開き、Spotify アカウントでログインする
+
+次の版からは、アプリの中でお知らせが出て、ボタン 1 つで更新できます。
+
+### Mac
+
+1. `spotfy-mac-<版>.zip` をダウンロードし、ダブルクリックで開く
+2. 出てきた `spotfy.app` を「アプリケーション」フォルダへ移す
+3. `spotfy.app` を開く。確認できない開発元だと止められるので、「完了」を押す
+4. **システム設定 → プライバシーとセキュリティ** を開き、下のほうの「"spotfy" は…」の横にある **このまま開く** を押す
+5. 開いた画面で、Spotify アカウントでログインする
+
+3 と 4 が要るのは最初の 1 回だけです。更新するときは、新しい `spotfy.app` で置き換えてください（ログインと設定は残ります）。
+
+> [!NOTE]
+> 3 で止められるのは、Apple の公証（有料の開発者登録が必要）を受けていないためです。気になる方は、[自分でビルド](#-開発)して使ってください。
+>
+> 動作を確かめたのは macOS 27 だけです。Mac 版には更新のお知らせが無いので、新しい版は Releases で確かめてください。
+
+<details>
+<summary><b>うまく動かないときは</b></summary>
+
+<br>
+
+| | 症状 | 対処 |
+|:--|:--|:--|
+| 📱 | 「Spotify に接続できません」と出る | 通信を確認してください。つながると自動で開き直します |
+| 📱 | 「Android System WebView が必要です」と出る | Play ストアで Android System WebView を更新してください |
+| 📱 | 設定に「⚠ 一部の機能が使えません」と出る | Spotify 側の更新が原因かもしれません。その項目を押してデバッグログを共有してください |
+| 💻 | 「このまま開く」が見つからない | 一度 `spotfy.app` を開いて止められたあと、1 時間ほどのあいだだけ出ます。もう一度開いてから見てください |
+| 📱💻 | そのほかの不具合 | 設定のデバッグログを添えて、[Issues](https://github.com/ninjin0802/spotfy/issues) で教えてください |
+
+</details>
+
+<br>
+
 ## 🎵 主な機能
+
+使い方と設定の意味は [取扱説明書](docs/manual.md) にまとめています（Android 版の説明です）。
 
 | | |
 |:--|:--|
@@ -77,42 +142,16 @@ Spotify 側の更新で使えない機能が出ると、設定画面でお知ら
 | 📋 **キュー** | ドラッグで並べ替え、外す、シャッフル・リピート・おやすみタイマー |
 | 🔀 **再生** | ギャップレス再生、クロスフェード（1〜12 秒）、バックグラウンド再生 |
 | ⏩ **広告の処理** | 広告機能の停止＋広告中のミュートと 16 倍速（曲のあいだの広告では、次の曲を鳴らしたまま待つ） |
-| 📡 **キャスト** | Spotify Connect で PC・スピーカー・テレビへ、スピーカー／Bluetooth の切り替え |
+| 📡 **キャスト** | Spotify Connect で PC・スピーカー・テレビへ |
 | 🧭 **メニュー** | 最近（再生したものを日ごとに）、あなたへのおすすめ新着（フォロー中のリリース・エピソード） |
 | 👥 **ソーシャル** | プロフィールの編集、フォロワー／フォロー中、ほかのユーザーのフォロー |
-| 🎨 **テーマ** | アクセントカラー 9 色、AMOLED ブラック |
-| 🌐 **言語** | 端末の言語に合わせて日本語／英語。設定の「言語」で固定もできる |
-| 🔄 **アップデート** | 新しい版が出るとアプリ内でお知らせ。ボタン 1 つでダウンロードしてインストール |
-| 🎚 **音質** | Wi-Fi／モバイルデータ通信で別々に設定（無料プランは AAC 128 kbps まで） |
-
-<br>
-
-## 📦 インストール
-
-1. [**Releases**](https://github.com/ninjin0802/spotfy/releases/latest) から `spotfy-*.apk` をダウンロード
-2. 端末で開いてインストール（初回は「提供元不明のアプリ」の許可が必要です）
-3. アプリを開き、Spotify アカウントでログイン
-
-使い方と設定の意味は [取扱説明書](docs/manual.md) にまとめています。
+| 🌐 **言語** | 日本語／英語。端末に合わせるか、設定で固定 |
+| 🎚 **音質** | 無料プランは AAC 128 kbps まで |
+| 📱 **Android だけ** | アプリ内アップデート、Wi-Fi／モバイルデータ通信で別々の音質、スピーカー／Bluetooth の切り替え |
+| 💻 **Mac だけ** | メディアキーとコントロールセンター、音量バー、窓を閉じても続く再生 |
 
 > [!NOTE]
-> 表示は端末の言語に合わせて **日本語・英語** が切り替わります（Android 13 以降は、このアプリだけ言語を変えることもできます）。
->
-> 無料アカウントでも使えます。ロスレス音質・Jam・ダウンロードなど、Premium／公式アプリ専用の機能は使えません。
-
-<details>
-<summary><b>うまく動かないときは</b></summary>
-
-<br>
-
-| 症状 | 対処 |
-|:--|:--|
-| 「Spotify に接続できません」と出る | 通信を確認してください。つながると自動で開き直します |
-| 「Android System WebView が必要です」と出る | Play ストアで Android System WebView を更新してください |
-| 設定に「⚠ 一部の機能が使えません」と出る | Spotify 側の更新が原因かもしれません。その項目を押してデバッグログを共有してください |
-| そのほかの不具合 | 設定 →「デバッグログを共有」で送ってもらえると原因を追えます |
-
-</details>
+> ロスレス音質・Jam・ダウンロードなど、Premium／公式アプリ専用の機能は使えません。
 
 <br>
 
@@ -143,6 +182,7 @@ flowchart LR
     UI --> Media
 ```
 
+- Mac 版も同じしくみです。見えない WKWebView で Web Player を動かし、`bridge.js`・`polyfill.js` は Android 版と同じファイルを使います（[仕様](docs/spec/13-mac-host.html)）
 - Android WebView はすべての通信に `X-Requested-With` ヘッダーを付けるため、Spotify Connect の再生コマンドが届かなくなります。再生操作の通信だけをアプリから送り直して解決しています
 - 検索・履歴は Web Player 自身の GraphQL ローダーを呼び、結果をアプリ側で描画しています（[Myspoti](https://github.com/kota-zo/myspoti) と同じ考え方。コードは流用していません）
 
@@ -154,13 +194,17 @@ flowchart LR
 ./gradlew assembleDebug      # デバッグ版
 ./gradlew assembleRelease    # リリース版（署名鍵が必要）
 scripts/smoke-test.sh        # エミュレーターで起動まわりを確認
+
+(cd mac && cargo run --release)   # Mac 版を動かす（Rust が必要）
+(cd mac && cargo test)            # Mac 版のテスト
+scripts/mac-app.sh                # Mac 版を spotfy.app にまとめる（build/ に zip）
 ```
 
 | 項目 | バージョン |
 |:--|:--|
 | minSdk / targetSdk | 26 / 36 |
-| Android Gradle Plugin | 8.13 |
-| Kotlin | 2.2 |
+| Android Gradle Plugin | 9.4.1 |
+| Kotlin | 2.4.21 |
 | 依存ライブラリ | `androidx.webkit`、Jetpack Compose、Coil、Palette |
 
 <details>
@@ -192,6 +236,7 @@ keyPassword=...
 3. 作業ブランチで PR を作り、CI が通ったら main にマージする
 4. main の最新で `scripts/release.sh` を実行する
    - 署名付きでビルドし、`v<版>` のタグを付けて push、GitHub Releases に APK とその節の内容を上げます（最後に APK の案内と、前の版からの差分のリンクを足します）
+   - Mac 版も一緒に出すときは `MAC=1 scripts/release.sh`（Apple シリコンの Mac で。`spotfy-mac-<版>.zip` も上げます）
    - 同じ版のタグがある・コミットしていない変更がある・今のコミットが main の最新でない・CHANGELOG に節がない（見出し `###` が無い）、のどれかなら止まります
    - タグを付ける前に `scripts/smoke-test.sh` を実行し、失敗したら止まります（急ぐときだけ `SKIP_SMOKE=1`）
 
@@ -209,6 +254,7 @@ GitHub Actions（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）が、
 - つなぎ目のテスト（`scripts/seam-test.mjs`。偽物の Web Player で実機の再生要素のくせ（音を出し始めると遅れる・シークの時間がばらつく・鍵の処理が重いと鳴っている方が止まる）をまね、クロスフェード・ギャップレスで聞こえる音が途切れない・巻き戻らない・ぶつっと切り替わらないことを確かめる。つなぎ目のあとの音量、短い曲、曲のあいだの広告、つなぎ目の途中の一時停止・シークも確かめる）
 - リリース設定でのビルド（CI には署名鍵が無いのでデバッグ鍵で署名）
 - エミュレーターでのスモークテスト（Android 15 と Android 8）
+- Mac 版のテストとリリースビルド
 
 `scripts/smoke-test.sh` が確かめること：
 

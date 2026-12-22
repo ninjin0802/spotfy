@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # リリース：VERSION の版でビルドし、タグを付けて push、GitHub Releases に APK を上げる。
-# 使い方: scripts/release.sh
+# 使い方: scripts/release.sh（Mac 版も一緒に出すときは MAC=1 scripts/release.sh。Apple シリコンの Mac で）
 #   前もって VERSION を上げ、CHANGELOG.md に「## <版>」の節を書き、PR で main に入れておく（CI が通ったものだけ main に入る）。
 #   main に入ったコミットからだけリリースできる。
 # GitHub の操作は GH_TOKEN（ninjin0802 のトークン）で行う。
@@ -25,6 +25,7 @@ grep -q '^### ' <<<"$notes" || { echo "CHANGELOG.md の「## $version」に「##
 # 最後にダウンロードの案内と、前の版からの差分のリンクを足す
 prev=$(git tag -l 'v*' --sort=-v:refname | head -1)
 notes+=$'\n\n---\n\n'"📦 [spotfy-$version.apk](https://github.com/$repo/releases/download/$tag/spotfy-$version.apk) を入れてください（アプリの設定の「アップデート」からも入れられます）"
+[[ "${MAC:-}" == 1 ]] && notes+=$'\n\n'"💻 Mac（Apple シリコン）は [spotfy-mac-$version.zip](https://github.com/$repo/releases/download/$tag/spotfy-mac-$version.zip)。最初の 1 回は[開き方](https://github.com/$repo#mac)を見てください"
 [[ -n "$prev" ]] && notes+=$'\n\n'"全部の変更: [$prev...$tag](https://github.com/$repo/compare/$prev...$tag)"
 
 ./gradlew -q assembleRelease
@@ -33,8 +34,10 @@ if [[ "${SKIP_SMOKE:-}" != 1 ]]; then scripts/smoke-test.sh || { echo "スモー
 mkdir -p build
 apk="build/spotfy-$version.apk"
 cp app/build/outputs/apk/release/app-release.apk "$apk"
+files=("$apk")
+if [[ "${MAC:-}" == 1 ]]; then scripts/mac-app.sh; files+=("build/spotfy-mac-$version.zip"); fi
 
 git tag -a "$tag" -m "$tag"
 git push origin "$tag"
-gh release create "$tag" "$apk" -R "$repo" --title "$tag" --notes "$notes"
+gh release create "$tag" "${files[@]}" -R "$repo" --title "$tag" --notes "$notes"
 echo "リリースしました: https://github.com/$repo/releases/tag/$tag"
