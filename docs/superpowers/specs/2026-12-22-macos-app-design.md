@@ -107,7 +107,7 @@ Android の設定から、Mac で意味の無いもの（モバイル回線の�
 
 ### `bridge.js` を変えること（Android と共有）
 
-- `seamStart`：2 台目をいつも音量 0 で始めて、`resume()` が済んだら（ギャップレスなら）`gain2` に戻す。Android でも動きは変わらないはずだが、`seam-test.mjs` と実機の両方で確かめる。この壊れ方（`play()` を断られる）は、`seam-test.mjs` に「音ありの `play()` を断る再生要素」を足して捕まえる
+- `seamStart`：2 台目の `resume()` が `NotAllowedError` で断られたときだけ、音量 0 で始め直し、済んだら（ギャップレスなら）`gain2` に戻す。いつも音量 0 で始めると、Android では音を出した瞬間に 0.5 秒ほど遅れるので、断られたときに限る。`seam-test.mjs` と実機の両方で確かめる。この壊れ方（`play()` を断られる）は、`seam-test.mjs` に「音ありの `play()` を断る再生要素」を足して捕まえる
 
 ## 進める順
 
