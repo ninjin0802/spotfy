@@ -12,7 +12,10 @@ const mediaElement = () => class HTMLMediaElement {
   #v = 1;
   get volume() { return this.#v; }
   set volume(v) { v = Number(v); if (!Number.isFinite(v)) throw new TypeError('bad volume'); if (v < 0 || v > 1) throw new RangeError('IndexSizeError'); this.#v = v; }
-  paused = true; muted = false; events = [];
+  paused = true; muted = false; events = []; duration = 30; ended = false;
+  #on = {};
+  addEventListener(k, f) { (this.#on[k] ||= []).push(f); }
+  dispatchEvent(e) { (this.#on[e.type] || []).forEach((f) => f.call(this, e)); return true; }
   static all = [];
   constructor() { HTMLMediaElement.all.push(this); }
   pause() { this.paused = true; }
@@ -45,7 +48,7 @@ function page({ fetchImpl, settings } = {}) {
   const real = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume').get;
   const window = {
     document: { createElement: (tag) => ({ tag }), documentElement: { appendChild: (e) => added.push(e) } },
-    HTMLMediaElement, navigator, Response, Headers, Request, console, JSON, Promise, URL,
+    HTMLMediaElement, setTimeout, Event: class { constructor(type) { this.type = type; } }, navigator, Response, Headers, Request, console, JSON, Promise, URL,
     webkit: { messageHandlers: { spotfy: { postMessage: (m) => posted.push(JSON.parse(m)) } } },
     fetch: (url, init) => { fetched.push({ url: String(url), init }); return fetchImpl ? fetchImpl(url, init) : Promise.resolve(new Response('{"ok":1}', { status: 200, headers: { 'content-type': 'application/json' } })); },
     WebSocket: class { addEventListener() {} },
@@ -209,6 +212,37 @@ const tests = {
     assert.equal(p.real(b), 0);
     await Promise.all([first, second]);
     assert.equal(p.real(b), 1);
+  },
+  // つなぎ目の位置合わせは、1 台目を聞こえないほど小さい音（0.001）で鳴らす。0 に押さえ込むと、位置が合わず時間切れになる
+  async handoff_volume_is_not_zero() {
+    const p = page();
+    const e2 = p.audio(), main = p.audio();
+    await e2.play();
+    main.volume = 0; main.muted = true; // クロスフェードで下げ切ったあと
+    await main.play();
+    main.volume = 0.001; main.muted = false;
+    assert.equal(p.real(main), 0.001);
+  },
+  // 次の曲と重なった広告が、鳴り始めた直後に長さ 0 で「終わる」ことがある。Web Player がその ended を取りこぼすと、広告のまま固まる
+  async broken_ad_end_is_told_again() {
+    const p = page();
+    const a = p.audio(); let told = 0;
+    a.addEventListener('ended', () => { told++; if (told === 2) { a.ended = false; a.duration = NaN; } });
+    await a.play();
+    a.paused = true; a.ended = true; a.duration = 0;
+    a.dispatchEvent({ type: 'ended' });
+    await new Promise((r) => setTimeout(r, 1300));
+    assert.equal(told, 2, 'もう一度知らせ、先へ進んだらやめる');
+  },
+  async normal_end_is_told_once() {
+    const p = page();
+    const a = p.audio(); let told = 0;
+    a.addEventListener('ended', () => { told++; });
+    await a.play();
+    a.paused = true; a.ended = true;
+    a.dispatchEvent({ type: 'ended' });
+    await new Promise((r) => setTimeout(r, 700));
+    assert.equal(told, 1);
   },
   // 1 つだけで鳴らすときは、今までどおり初めから音を出す
   async lone_play_is_not_quiet() {

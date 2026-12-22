@@ -14,8 +14,21 @@
   var proto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
   var vol = proto && Object.getOwnPropertyDescriptor(proto, 'volume');
   var asked = new WeakMap(), quiet = new WeakMap(), els = [], gain = 1;
+  // 次の曲と重なった広告は、鳴り始めた直後に長さ 0 で「終わる」ことがある。Web Player は読み込み中だとその ended を取りこぼし、
+  // 広告のまま固まる（一時停止と再生でも戻らない）。終わったまま動かなければ、もう一度知らせる
+  var retell = function (el, n) {
+    setTimeout(function () {
+      if (!n || !el.ended || el.duration !== 0) return;
+      send({ type: 'debug', event: 'media.retell', detail: 'left=' + n });
+      el.dispatchEvent(new Event('ended'));
+      retell(el, n - 1);
+    }, 500);
+  };
   var hold = function (el, v) {
-    if (!asked.has(el)) els.push(new WeakRef(el));
+    if (!asked.has(el)) {
+      els.push(new WeakRef(el));
+      el.addEventListener('ended', function (e) { if (e.isTrusted !== false && el.duration === 0) retell(el, 5); });
+    }
     asked.set(el, v);
     vol.set.call(el, quiet.has(el) ? 0 : v * gain);
   };
@@ -71,9 +84,11 @@
       if (dur > 0) ms.setPositionState({ duration: dur, position: Math.min(Math.max(0, (m.pos || 0) / 1000), dur), playbackRate: 1 });
     } catch (e) {}
   };
+  var trace = null;
   var send = function (msg) {
     if (ms && msg && msg.type === 'meta') showMeta(msg);
     window.webkit.messageHandlers.spotfy.postMessage(JSON.stringify(msg));
+    if (trace && msg && msg.type === 'debug') trace(msg.event);
   };
   // Web Player 自身の操作は、Android と同じく polyfill.js の偽の mediaSession に受けさせる（本物と取り合わない）
   try { Object.defineProperty(navigator, 'mediaSession', { value: undefined, configurable: true }); } catch (e) {}
@@ -96,6 +111,47 @@
       return name in settings ? settings[name] : fallback;
     }
   };
+  // 調べもの用（調べ終わったら消す）：広告の前後だけ、再生要素の動きをログに残す。URL・曲名は書かない
+  if (proto) (function () {
+    var ids = new WeakMap(), n = 0, ring = [], until = 0;
+    var clock = function () { return new Date().toTimeString().slice(0, 8) + '.' + ('00' + Date.now() % 1000).slice(-3); };
+    var f = function (x) { return isFinite(x) ? Math.round(x * 100) / 100 : '?'; };
+    var note = function (el, what) {
+      var end = '-'; try { if (el.buffered.length) end = f(el.buffered.end(el.buffered.length - 1)); } catch (e) {}
+      var line = clock() + ' #' + ids.get(el) + ' ' + what + ' t=' + f(el.currentTime) + '/' + f(el.duration) + ' buf=' + end + ' rs=' + el.readyState + ' ns=' + el.networkState +
+        ' p=' + (el.paused ? 1 : 0) + ' m=' + (el.muted ? 1 : 0) + ' v=' + f(vol.get.call(el) * 1000) + ' r=' + el.playbackRate + ' keys=' + (el.mediaKeys ? 1 : 0);
+      if (Date.now() < until) return send({ type: 'debug', event: 'media', detail: line });
+      ring.push(line); if (ring.length > 80) ring.shift();
+    };
+    // 呼んだ所は関数名だけ
+    var from = function () { return String(new Error().stack || '').split('\n').slice(2, 7).map(function (l) { return l.split('@')[0].slice(0, 24) || '?'; }).join('<'); };
+    var see = function (el) {
+      if (ids.has(el)) return;
+      ids.set(el, ++n);
+      ['play', 'playing', 'pause', 'ended', 'error', 'emptied', 'loadedmetadata', 'canplay', 'waiting', 'stalled', 'suspend', 'abort', 'seeking', 'seeked', 'durationchange', 'encrypted', 'waitingforkey'].forEach(function (x) {
+        el.addEventListener(x, function () { note(el, x + (x === 'error' && el.error ? '(' + el.error.code + ')' : '')); });
+      });
+    };
+    ['play', 'pause', 'load'].forEach(function (k) {
+      var was = proto[k];
+      if (!was) return;
+      proto[k] = function () {
+        var el = this; see(el); note(el, k + '() ' + from());
+        var r = was.apply(el, arguments);
+        if (k === 'play') Promise.resolve(r).then(function () { note(el, 'play=ok'); }, function (e) { note(el, 'play=' + (e && e.name)); });
+        return r;
+      };
+    });
+    ['src', 'srcObject'].forEach(function (k) {
+      var d = Object.getOwnPropertyDescriptor(proto, k);
+      if (d && d.set) Object.defineProperty(proto, k, { configurable: true, enumerable: d.enumerable, get: d.get, set: function (v) { see(this); note(this, k + (v ? '=' : '=空') + ' ' + from()); d.set.call(this, v); } });
+    });
+    trace = function (event) {
+      if (!/^(ad\.detected|ad\.state|seamless\.(ad|abort)|play\.resume|media\.retell|seamless\.handoff$)/.test(event)) return;
+      until = Date.now() + 30000;
+      ring.splice(0).forEach(function (l) { send({ type: 'debug', event: 'media.before', detail: l }); });
+    };
+  })();
   // 読み直すたびにアプリへ知らせる（アプリは待っている呼び出しを失敗で返す）
   send({ type: 'page' });
 })();
