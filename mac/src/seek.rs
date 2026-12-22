@@ -12,6 +12,11 @@ impl Seek {
             None => s.position_now().max(0.0) as u64,
         }
     }
+    /// キーで delta ms 動かす。つまみをつかんだのと同じ扱いにし、続けて押した分を足す
+    pub fn nudge(&mut self, s: &PlayerState, delta: f64) {
+        if s.dur <= 0.0 { return; }
+        self.dragging = Some((((self.shown_ms(s) as f64 + delta) / s.dur) as f32).clamp(0.0, 1.0));
+    }
     /// 離したときに送る ms（0〜dur に収める）
     pub fn release(&mut self, dur: u64) -> Option<u64> {
         self.dragging.take().map(|f| (f.clamp(0.0, 1.0) as f64 * dur as f64).round() as u64)
@@ -32,6 +37,21 @@ mod tests {
         assert_eq!(s.release(200_000), Some(0));
         s.dragging = Some(0.25);
         assert_eq!(s.release(200_000), Some(50_000));
+    }
+
+    #[test]
+    fn nudge_adds_up_and_clamps() {
+        let st = PlayerState { dur: 100_000.0, pos: 10_000.0, ..PlayerState::default() };
+        let mut s = Seek::default();
+        s.nudge(&st, 5_000.0);
+        s.nudge(&st, 5_000.0);
+        assert_eq!(s.release(100_000), Some(20_000), "続けて押した分を足す");
+        s.nudge(&st, -15_000.0);
+        assert_eq!(s.release(100_000), Some(0));
+        s.nudge(&st, 95_000.0);
+        assert_eq!(s.release(100_000), Some(100_000));
+        s.nudge(&PlayerState::default(), 5_000.0);
+        assert_eq!(s.release(0), None, "長さが分からなければ動かさない");
     }
 
     #[test]

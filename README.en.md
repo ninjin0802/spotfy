@@ -87,7 +87,7 @@ The debug log is always close at hand.
 | 📱 **[Android](#android)** | Android 8.0 or later | `spotfy-<version>.apk` |
 | 💻 **[Mac](#mac)** | Apple silicon (M1 or later), macOS 13 or later | `spotfy-mac-<version>.zip` |
 
-Both are on [**Releases**](https://github.com/ninjin0802/spotfy/releases/latest). A free Spotify account is enough.
+The latest Android version is on [**Releases**](https://github.com/ninjin0802/spotfy/releases/latest); for Mac, take the newest one in the [**release list**](https://github.com/ninjin0802/spotfy/releases). A free Spotify account is enough.
 
 ### Android
 
@@ -99,7 +99,7 @@ From then on, the app tells you about new versions and updates with one tap.
 
 ### Mac
 
-1. Download `spotfy-mac-<version>.zip` and double-click it
+1. Download the newest `spotfy-mac-<version>.zip` from the [release list](https://github.com/ninjin0802/spotfy/releases) (some releases are Mac-only and don't carry the "Latest" label) and double-click it
 2. Move `spotfy.app` to your Applications folder
 3. Open `spotfy.app`. macOS stops it because it can't verify the developer; click **Done**
 4. Go to **System Settings → Privacy & Security**, scroll down to the message about "spotfy", and click **Open Anyway**
@@ -111,6 +111,26 @@ Steps 3 and 4 are needed only once. To update, replace `spotfy.app` with the new
 > macOS stops the app in step 3 because it is not notarized by Apple, which requires a paid developer account. If you'd rather not allow it, [build it yourself](#-development).
 >
 > It has only been tested on macOS 27. The Mac app does not announce new versions, so check Releases.
+
+<details>
+<summary><b>Keyboard shortcuts</b></summary>
+
+<br>
+
+| | Keys | Action |
+|:--|:--|:--|
+| Playback | `Space` | Play / pause |
+| | `⌘→` / `⌘←` | Next / previous track |
+| | `⇧→` / `⇧←` | Seek 5 seconds forward / back |
+| | `⌘↑` / `⌘↓` | Volume up / down |
+| | `⌘S` · `⌘R` · `⌥⇧B` | Shuffle · repeat · like |
+| Navigation | `⌘F` or `⌘K` | Search |
+| | `⌘1` · `⌘2` · `⌘3` · `⌘4` | Home · Search · Library · Browse (Glass only) |
+| | `⌘[` or `Esc` | Back |
+| | `⌘N` · `⌘,` | New playlist or folder · Settings |
+| Window | `⌘W` · `⌘M` · `⌃⌘F` | Close (music keeps playing) · minimize · full screen |
+
+</details>
 
 <details>
 <summary><b>Troubleshooting</b></summary>

@@ -6,6 +6,7 @@ mod days;
 mod debounce;
 mod http;
 mod i18n;
+mod keys;
 mod icons;
 mod model;
 mod nav;
@@ -31,8 +32,8 @@ use nav::{Nav, Tab};
 use log::Log;
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{
-    App, AsyncApp, Bounds, Context, Entity, FocusHandle, Focusable as _, KeyBinding, Menu, MenuItem, OsAction, Task, TaskExt as _, TitlebarOptions,
-    WeakEntity, Window, WindowBounds, WindowOptions, actions, div, prelude::*, px, rgb, size,
+    App, AsyncApp, Bounds, Context, Entity, FocusHandle, Focusable as _, Task, TaskExt as _, TitlebarOptions,
+    WeakEntity, Window, WindowBounds, WindowOptions, div, prelude::*, px, rgb, size,
 };
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -51,7 +52,6 @@ const PROBE: &str = r#"if (location.host === 'open.spotify.com' && window.top ==
   }, 5000);
 }"#;
 
-actions!(spotfy, [Quit, HideApp, TogglePlay, Back, Find, OpenSettings, Undo, Redo, Cut, Copy, Paste, SelectAll]);
 
 pub(crate) struct Root {
     log: Arc<Log>,
@@ -85,6 +85,8 @@ pub(crate) struct Root {
     pub(crate) pages: PageCache,
     pub(crate) page_scroll: gpui::ScrollHandle,
     pub(crate) seek: seek::Seek,
+    /// キーで続けてシークしたときの、最後の 1 回
+    seek_keys: debounce::Debounce,
     /// 音量バーをつかんでいるあいだだけ
     pub(crate) volume_drag: Option<ui::volume::Drag>,
     pub(crate) seek_bounds: Rc<std::cell::Cell<gpui::Bounds<gpui::Pixels>>>,
@@ -204,18 +206,15 @@ impl Root {
         let colors = pick_colors(&store, light);
         icons::set_glass(colors.glass);
         cx.observe_window_appearance(window, |this, window, cx| { this.light = is_light(window.appearance()); this.colors = pick_colors(&this.store, this.light); cx.notify(); }).detach();
-        // 窓を閉じても終わらず、アプリを隠すだけ（Dock のアイコンで戻る）。background がオフなら一時停止する
         let background = Rc::new(std::cell::Cell::new(store.get("background", "true") != "false"));
-        let (b, l, bg) = (bridge.clone(), log.clone(), background.clone());
-        window.on_window_should_close(cx, move |_, cx| {
-            if !bg.get() { call(&b, &l, "pause", cx); }
-            cx.hide();
-            false
-        });
+        let me = cx.weak_entity();
+        window.on_window_should_close(cx, move |_, cx| { let _ = me.update(cx, |this, cx| this.close(cx)); false });
         // 前回の曲を一時停止のまま先に出す
         let state = store.cache_get("player").and_then(|j| serde_json::from_str(&j).ok()).map(|v| bridge::lenient_state(&v)).filter(|s| s.has);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        // 入力欄が消えても（作成のシートを閉じたなど）、ショートカットが届くようにする
+        cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus, cx)).detach();
         let search_input = cx.new(|cx| ui::input::TextInput::new(tr("何を聴きたいですか？", "What do you want to listen to?"), cx));
         cx.subscribe(&search_input, |this, input, _: &ui::input::Changed, cx| { let q = input.read(cx).text().trim().to_string(); this.on_query(q, cx); }).detach();
         let profile_input = cx.new(|cx| ui::input::TextInput::new(tr("名前", "Name"), cx));
@@ -229,7 +228,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), volume_drag: None, seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), flow: 0., art_pending: Default::default(), lyrics: None, queue_for: String::new(), queue: None, queue_edit: false, qdrag: None, timer: Default::default(), timer_task: None, devices: None, dev_busy: None, dev_failed: None, about: None, next_up: None, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), player_scroll: Default::default(), menu_info: None, menu_go: None, menu_lib: None, create_kind: None, create_input, feed_pages: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), seek_keys: Default::default(), volume_drag: None, seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), flow: 0., art_pending: Default::default(), lyrics: None, queue_for: String::new(), queue: None, queue_edit: false, qdrag: None, timer: Default::default(), timer_task: None, devices: None, dev_busy: None, dev_failed: None, about: None, next_up: None, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), player_scroll: Default::default(), menu_info: None, menu_go: None, menu_lib: None, create_kind: None, create_input, feed_pages: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -340,10 +339,7 @@ impl Render for Root {
         if !c.glass { area.height -= px(ui::BAR); }
         div().size_full().relative().flex().flex_col().bg(rgb(c.bg)).text_color(rgb(c.fg))
             .track_focus(&self.focus)
-            .on_action(cx.listener(|this, _: &TogglePlay, _, cx| this.toggle_play(cx)))
-            .on_action(cx.listener(|this, _: &Back, window, cx| this.go_back(window, cx)))
-            .on_action(cx.listener(|this, _: &OpenSettings, _, cx| this.open_settings("", cx)))
-            .on_action(cx.listener(|this, _: &Find, window, cx| { this.nav.select(Tab::Search); this.start_typing(window, cx); }))
+            .map(|d| keys::on_keys(d, hidden, c.glass, cx))
             .on_mouse_down(gpui::MouseButton::Navigate(gpui::NavigationDirection::Back), cx.listener(|this, _, window, cx| this.go_back(window, cx)))
             // Classic は上に帯を置く。Glass は窓いっぱいに描き、信号機のボタンはサイドバーの中に入る
             .when(!c.glass || !hidden, |d| d.child(ui::window_drag(div().id("titlebar")).h(px(ui::BAR)).flex_none()))
@@ -364,19 +360,6 @@ impl Render for Root {
 /// WebView を 1×1 に隠すか。ログインしていても Web Player の外へ移されたら、何が出ているか見えるように出す
 fn web_hidden(logged_in: Option<bool>, host: &str) -> bool {
     logged_in == Some(true) && host == "open.spotify.com"
-}
-
-/// bridge.js のメソッドを呼ぶ。失敗はログに残す
-fn call(bridge: &Arc<Bridge>, log: &Arc<Log>, method: &'static str, cx: &mut App) {
-    let f = bridge.call(method, serde_json::json!({}));
-    let log = log.clone();
-    cx.spawn(async move |_| {
-        match f.await {
-            Err(bridge::BridgeError::Timeout) => note(&log, "bridge.timeout", method),
-            Err(e) => note(&log, "bridge.error", &format!("{method} {e:?}")),
-            Ok(_) => {}
-        }
-    }).detach();
 }
 
 /// ログに書き、開発中に見えるよう標準エラーにも出す
@@ -403,41 +386,10 @@ fn main() {
     app.on_reopen(|cx| cx.activate(true));
     app.run(move |cx: &mut App| {
         let store = Store::open(&data_dir());
-        cx.on_action(|_: &Quit, cx| cx.quit());
-        cx.on_action(|_: &HideApp, cx| cx.hide());
-        ui::input::bind_keys(cx);
-        cx.bind_keys([
-            KeyBinding::new("cmd-q", Quit, None),
-            KeyBinding::new("cmd-h", HideApp, None),
-            KeyBinding::new("space", TogglePlay, Some("!TextInput")),
-            KeyBinding::new("cmd-[", Back, None),
-            KeyBinding::new("escape", Back, None),
-            KeyBinding::new("cmd-f", Find, None),
-            KeyBinding::new("cmd-,", OpenSettings, None),
-            KeyBinding::new("cmd-z", Undo, None),
-            KeyBinding::new("cmd-shift-z", Redo, None),
-            KeyBinding::new("cmd-x", Cut, None),
-            KeyBinding::new("cmd-c", Copy, None),
-            KeyBinding::new("cmd-v", Paste, None),
-            KeyBinding::new("cmd-a", SelectAll, None),
-        ]);
-        cx.set_menus([Menu::new("spotfy").items([
-            MenuItem::action("設定…", OpenSettings),
-            MenuItem::separator(),
-            MenuItem::action("spotfy を隠す", HideApp),
-            MenuItem::separator(),
-            MenuItem::action("spotfy を終了", Quit),
-        ]),
-        // macOS では ⌘V などが「編集」メニューを通って入力欄（ログインのページ）に届く。無いと貼り付けできない
-        Menu::new("編集").items([
-            MenuItem::os_action("取り消す", Undo, OsAction::Undo),
-            MenuItem::os_action("やり直す", Redo, OsAction::Redo),
-            MenuItem::separator(),
-            MenuItem::os_action("カット", Cut, OsAction::Cut),
-            MenuItem::os_action("コピー", Copy, OsAction::Copy),
-            MenuItem::os_action("ペースト", Paste, OsAction::Paste),
-            MenuItem::os_action("すべてを選択", SelectAll, OsAction::SelectAll),
-        ])]);
+        keys::on_app(cx);
+        i18n::set_lang(&store.get("lang", ""));
+        cx.bind_keys(keys::keys());
+        cx.set_menus(keys::menus());
         let bounds = Bounds::centered(None, size(px(1100.), px(720.)), cx);
         cx.open_window(
             WindowOptions {

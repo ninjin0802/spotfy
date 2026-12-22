@@ -25,6 +25,8 @@ impl Root {
 
     /// 引数の無い操作（next・prev）
     pub(crate) fn simple(&mut self, method: &'static str, cx: &mut Context<Self>) {
+        // まだ送っていないキーのシークを、次の曲に当てない
+        if matches!(method, "next" | "prev") { self.seek_keys.bump(); self.seek.dragging = None; }
         self.run(api::act(&self.bridge, method, serde_json::json!({})), method, cx, |_, _, _| {});
     }
 
@@ -58,6 +60,20 @@ impl Root {
         let Some(ms) = self.seek.release(dur) else { return };
         if let Some(s) = self.state.as_mut() { s.pos = ms as f64; s.received_at = Instant::now(); }
         self.run(api::seek(&self.bridge, ms), "seek", cx, |_, _, _| {});
+        cx.notify();
+    }
+
+    /// 少し進める・戻す（⇧→・⇧←）。続けて押したら、止まってから 1 回だけ送る
+    pub(crate) fn seek_by(&mut self, delta_ms: f64, cx: &mut Context<Self>) {
+        let Some(s) = self.state.as_ref().filter(|s| s.has) else { return };
+        let uri = s.uri.clone();
+        self.seek.nudge(s, delta_ms);
+        let seq = self.seek_keys.bump();
+        self.then(cx.background_executor().timer(debounce::WAIT), cx, move |this, _, cx| {
+            if !this.seek_keys.is_current(seq) { return; }
+            // 待つあいだに曲が替わっていたら送らない
+            if this.state.as_ref().is_some_and(|s| s.uri == uri) { this.seek_release(cx) } else { this.seek.dragging = None }
+        });
         cx.notify();
     }
 
