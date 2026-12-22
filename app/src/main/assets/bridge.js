@@ -814,6 +814,9 @@
         if (!el || adBreakActive) return;
         // 次の曲の長さがまだ分からないうちは、上げ始めるまで小さいままにする
         if (seam.fadeIn && xfSec && xfBase != null && !el.paused && !isFinite(el.duration)) { el.volume = 0; return; }
+        // 次の曲を読み込んでいるあいだ（利用者が止めたのではない）も小さいままにする。戻すと、次の見張りが来るまでの一瞬、頭が大きく鳴る
+        var pst = service('PlayerAPI').getState();
+        if (xfSec && xfBase != null && el.paused && pst && !pst.isPaused) { el.volume = 0; return; }
         if (!xfSec || el.paused || !isFinite(el.duration) || el.duration < xfSec * 3) {
           seam.fadeIn = false;
           if (xfBase != null) { el.volume = xfBase; xfBase = null; }
@@ -825,7 +828,9 @@
         // 2 台目でつないだ曲の始まりは、2 台目で大きくし終えているので、もう一度大きくしない
         var cur = service('PlayerAPI').getState();
         if (!seam.fadeIn && t < half && rest >= half && seam.joined && cur && cur.item && cur.item.uri === seam.joined) { xfBase = null; return; }
-        var x = Math.max(0, Math.min(1, t / half, rest / half));
+        // 曲の終わりは、早めに次へ進める分（gapLatency）だけ手前で下げ切る。残りの長さだけで計算すると、大きいまま切れる
+        var early = pst && pst.repeat !== 2 && !(pst.restrictions && pst.restrictions.canSkipNext === false) ? gapLatency : 0;
+        var x = Math.max(0, Math.min(1, t / half, (rest - early) / half));
         // 曲の途中は触らない（音量を変えられても上書きしない）。上げ下げが終わったら元の音量に戻し、次は改めて拾う
         if (x >= 1) { seam.fadeIn = false; el.volume = xfBase; xfBase = null; return; }
         if (verbose && Math.floor(t * 2) !== xfLogged) { xfLogged = Math.floor(t * 2); vlog('xf.fade', (rest < half ? 'out' : 'in') + ' t=' + t.toFixed(1) + ' v=' + (xfBase * Math.sin(x * Math.PI / 2)).toFixed(2)); }
