@@ -1227,6 +1227,8 @@
       pageDebug('seamless.handoff', 'timeout off=' + Math.round((el.currentTime - e2.currentTime) * 1000) + 'ms');
       return seamDrop();
     }
+    // 広告のあとは、次の曲を読み込むときに消音が外れる。位置を合わせ始めるまでは消し直す（同じ曲が二重に鳴る）
+    if (!seam.seekedAt && !el.muted) el.muted = true;
     if (el.paused || el.readyState < 3 || el.seeking) { seam.elLast = -1; return; }
     if (seam.seekedAt) {
       // 音を消した要素（muted か音量 0）は、音を出し始めた瞬間に 0.5 秒ほど止まる（その分 1 台目が遅れ、聞いたばかりの音が繰り返して聞こえる）。

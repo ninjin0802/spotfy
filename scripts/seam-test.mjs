@@ -22,6 +22,7 @@ const VOLUME = 0.8;
 //   drm: false なら、鍵の処理が重くても鳴っている要素を止めない（ほかの壊れ方だけを見る）
 //   skipAt: Web Player が次の曲へ進んでからこの ms 後に、利用者が「次へ」を押す
 //   adBefore: { index, secs }：Web Player が index の曲へ進む前に、この長さの広告を流す（並びには出てこない。曲の終わりに差し込まれる）
+//   unmuteAfterAd: true なら、広告のあとで次の曲を読み込むとき、Web Player が 1 台目の消音を外す
 //   playWhenReady: true なら、1 台目は鳴らせるようになるまで止まったまま待つ
 //   adPeek: 'skip'・'stuck' なら、広告の前の曲で次を尋ねると、曲ではなく広告が返る。'skip' は「次へ」の行き先から次の曲が分かり、'stuck' は分からない（2 台目で重ねられない）
 //   adblock: false なら、設定の「広告の処理」をオフにする
@@ -150,6 +151,7 @@ function run(opts = {}) {
     index = i; trackChangedAt = now;
     main.track = tracks[i].uri; main._t = 0; main.duration = NaN; main.readyState = 0; main.paused = true; main.playbackRate = 1;
     elements.add(main);
+    if (W.unmuteAfterAd && adDone) later(600, () => { main.muted = false; main.volume = VOLUME; });
     license(mainEme, main);
     later(W.mainLoadMs, () => {
       if (index !== i) return;
@@ -443,6 +445,17 @@ await test('ギャップレス：次の行き先が本物の広告でも、次�
   const s = run({ xf: 0, adBefore: { index: 1, secs: 30 }, adPeek: 'skip' });
   await s.until(() => s.index === 1 && !s.onAd && s.main._t > 25, 120);
   assertJoined(s, 1); assertNoGap(s); assertNoClick(s); assertContinuous(s);
+});
+// 本物の広告のあとで、裏で待つ 1 台目の消音が外れ、位置を合わせる前の音が二重に鳴った
+for (const mainLoadMs of [700, 710, 720, 730, 740]) await test(`広告のあとで 1 台目の消音が外れても、同じ曲を二重に鳴らさない（読み込み ${mainLoadMs}ms）`, async () => {
+  const s = run({ adBefore: { index: 1, secs: 30 }, unmuteAfterAd: true, playWhenReady: true, mainLoadMs, postSeekStallMs: 0 });
+  await s.until(() => s.index === 1 && !s.onAd && s.main._t > 25, 120);
+  assertJoined(s, 1); assertNoGap(s);
+  for (const x of s.samples) {
+    if (x.mainTrack !== 'spotify:track:B') continue;
+    const sum = [...x.levels.values()].reduce((a, b) => a + b, 0);
+    assert(sum <= VOLUME * 1.1, `${at(s, x.t)} に二重に鳴った（合計 ${sum.toFixed(2)}）`);
+  }
 });
 // 読み込みにかかる時間によって、見張り（0.1 秒ごと）が来る前に鳴り始めるので、ずらして確かめる
 for (const mainLoadMs of [700, 730, 760, 790]) await test(`クロスフェード：広告と重ねられなくても、前の曲はフェードアウト、次の曲はフェードインする（読み込み ${mainLoadMs}ms）`, async () => {
