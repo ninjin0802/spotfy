@@ -23,9 +23,11 @@ private val currentVersion get() = tr("いまの版: ${BuildConfig.VERSION_NAME}
 private fun available(version: String) = tr("新しい版 $version があります", "Version $version is available")
 private fun downloading(progress: Float) = (progress * 100).toInt().let { tr("ダウンロード中… $it%", "Downloading… $it%") }
 
-/** リリースノート（CHANGELOG の節）。「くわしく」（<details>）とダウンロードの案内（--- のあと）は出さず、Markdown の記号は軽く整える */
+/** リリースノート（CHANGELOG の節）。「くわしく」（<details>）とダウンロードの案内（--- のあと）は出さず、Markdown の記号は軽く整える。
+ * 「### English」の前が日本語、後が英語。端末の言語のほうだけを出す（英語の無い古い版は、日本語のまま出す） */
 private fun plainNotes(md: String) =
     md.lines().takeWhile { !it.startsWith("<details") && it.trim() != "---" }
+        .let { all -> all.indexOf("### English").let { i -> if (i < 0) all else if (isJapanese) all.take(i) else all.drop(i + 1) } }
         .joinToString("\n") { it.replace(Regex("^#+\\s*"), "").replace(Regex("^[-*]\\s+"), "・").replace("**", "").replace("`", "") }
         .trim()
 

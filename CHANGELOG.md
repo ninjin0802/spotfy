@@ -42,6 +42,23 @@ Android 版と Mac 版の更新です。「Mac 版」と書いていないもの
 ### 🔧 開発まわり
 - 次の曲を先読みできなかった理由を、デバッグログに残す
 - つなぎ目のテストに、次が広告のとき・重なる秒数・フェード・広告のあとの二重の音を足した
+- 更新内容を日本語と英語で書くようにした。アプリは端末の言語のほうを出し、英語が抜けていると CI で止まる
+
+### English
+
+This update covers both Android and Mac. Items not marked "Mac" apply to both.
+
+#### 🐛 Fixed
+- Mac: when several ads played in a row during a crossfade, the second one could freeze and stop playback (2.9.1 did not fully fix this)
+- Songs could fail to overlap around an ad, leaving silence while it played. The song after the ad now overlaps for your crossfade length and keeps playing
+- When two songs could not overlap during a crossfade, the ending was cut off before fading out and the next song started with a loud blip. Endings now always fade out and beginnings always fade in
+- After an ad, the same song could briefly play twice at once
+- With a long crossfade, songs shorter than 10 seconds could go silent before they ended
+
+#### 🔧 Development
+- The debug log now records why the next song could not be preloaded
+- Added transition tests for ads, overlap length, fades, and doubled sound after an ad
+- Update notes are now in Japanese and English. The app shows your device's language, and CI fails if the English part is missing
 
 <details>
 <summary>くわしく</summary>
