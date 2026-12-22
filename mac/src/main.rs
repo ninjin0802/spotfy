@@ -213,6 +213,8 @@ impl Root {
         let state = store.cache_get("player").and_then(|j| serde_json::from_str(&j).ok()).map(|v| bridge::lenient_state(&v)).filter(|s| s.has);
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        // 入力欄が消えても（作成のシートを閉じたなど）、ショートカットが届くようにする
+        cx.on_focus_lost(window, |this, window, cx| window.focus(&this.focus, cx)).detach();
         let search_input = cx.new(|cx| ui::input::TextInput::new(tr("何を聴きたいですか？", "What do you want to listen to?"), cx));
         cx.subscribe(&search_input, |this, input, _: &ui::input::Changed, cx| { let q = input.read(cx).text().trim().to_string(); this.on_query(q, cx); }).detach();
         let profile_input = cx.new(|cx| ui::input::TextInput::new(tr("名前", "Name"), cx));
