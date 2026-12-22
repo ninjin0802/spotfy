@@ -60,9 +60,9 @@
 
 <h2>11.6 リリースの手順（scripts/release.sh）</h2>
 <ol>
-<li><code>VERSION</code> と <code>CHANGELOG.md</code> を更新して PR → CI → main にマージ</li>
+<li><code>VERSION</code>・<code>CHANGELOG.md</code>・README（日本語と英語）のダウンロードのリンク（出すほうだけ）を更新して PR → CI → main にマージ</li>
 <li>main の最新で <code>scripts/release.sh</code> を実行する</li>
-<li>スクリプトは次のどれかなら止まる：同じ版のタグがある、コミットしていない変更がある、main の最新でない、CHANGELOG に節がない</li>
+<li>スクリプトは次のどれかなら止まる：同じ版のタグがある、コミットしていない変更がある、main の最新でない、CHANGELOG に節がない、README のリンクが出す版でない</li>
 <li>スモークテストを実行する（急ぐときは <code>SKIP_SMOKE=1</code>）</li>
 <li>署名付きでビルドし、<code>build/spotfy-&lt;版&gt;.apk</code> を作る</li>
 <li><code>v&lt;版&gt;</code> のタグを付けて push し、GitHub Releases に APK とその版の節を上げる</li>
