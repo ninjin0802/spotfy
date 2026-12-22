@@ -61,6 +61,15 @@ impl Root {
         cx.notify();
     }
 
+    /// 少し進める・戻す（⇧→・⇧←）。続けて押したら、止まってから 1 回だけ送る
+    pub(crate) fn seek_by(&mut self, delta_ms: f64, cx: &mut Context<Self>) {
+        let Some(s) = self.state.as_ref().filter(|s| s.has) else { return };
+        self.seek.nudge(s, delta_ms);
+        let seq = self.seek_keys.bump();
+        self.then(cx.background_executor().timer(debounce::WAIT), cx, move |this, _, cx| if this.seek_keys.is_current(seq) { this.seek_release(cx) });
+        cx.notify();
+    }
+
     /// 曲の URL をクリップボードへ
     pub(crate) fn share(&mut self, cx: &mut Context<Self>) {
         let Some(id) = self.state.as_ref().and_then(|s| s.uri.strip_prefix("spotify:track:")).map(str::to_string) else { return };

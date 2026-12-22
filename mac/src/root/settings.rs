@@ -17,6 +17,13 @@ impl Root {
         if let Some((_, v)) = self.volume_drag.take() { self.set_setting("volume", &format!("{v:.3}"), cx); }
     }
 
+    /// 音量を 1 段上げ下げする（⌘↑・⌘↓）。ほかのデバイスで再生しているときは、音量バーと同じく変えない
+    pub(crate) fn step_volume(&mut self, up: bool, cx: &mut Context<Self>) {
+        if self.state.as_ref().is_some_and(|s| !s.device.is_empty()) { return; }
+        let v = settings::volume_step(self.volume(), up);
+        self.set_setting("volume", &format!("{v:.3}"), cx);
+    }
+
     /// ページ（shim.js）に設定の値を知らせる
     pub(crate) fn tell_setting(&self, name: &str, value: &str) {
         let js = serde_json::json!([name, value]);
@@ -35,7 +42,7 @@ impl Root {
                 // Glass のホームには絞り込みが無く、Classic には「見つける」が無い
                 if self.colors.glass { self.facet.clear(); } else { self.nav.leave_browse(); }
             }
-            "lang" => i18n::set_lang(value),
+            "lang" => { i18n::set_lang(value); cx.set_menus(keys::menus()); }
             "background" => self.background.set(value != "false"),
             _ => {}
         }

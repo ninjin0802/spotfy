@@ -87,7 +87,7 @@ Spotify 側の更新で使えない機能が出ると、Android 版は設定画�
 | 📱 **[Android](#android)** | Android 8.0 以降 | `spotfy-<版>.apk` |
 | 💻 **[Mac](#mac)** | Apple シリコン（M1 以降）・macOS 13 以降 | `spotfy-mac-<版>.zip` |
 
-どちらも [**Releases**](https://github.com/ninjin0802/spotfy/releases/latest) にあります。Spotify の無料アカウントでも使えます。
+Android 版の最新は [**Releases**](https://github.com/ninjin0802/spotfy/releases/latest)、Mac 版の最新は [**Releases の一覧**](https://github.com/ninjin0802/spotfy/releases)にあります。Spotify の無料アカウントでも使えます。
 
 ### Android
 
@@ -99,7 +99,7 @@ Spotify 側の更新で使えない機能が出ると、Android 版は設定画�
 
 ### Mac
 
-1. `spotfy-mac-<版>.zip` をダウンロードし、ダブルクリックで開く
+1. [Releases の一覧](https://github.com/ninjin0802/spotfy/releases)で、いちばん新しい `spotfy-mac-<版>.zip` をダウンロードし（Mac 版だけの更新もあるので、「Latest」の印が無い版も見てください）、ダブルクリックで開く
 2. 出てきた `spotfy.app` を「アプリケーション」フォルダへ移す
 3. `spotfy.app` を開く。確認できない開発元だと止められるので、「完了」を押す
 4. **システム設定 → プライバシーとセキュリティ** を開き、下のほうの「"spotfy" は…」の横にある **このまま開く** を押す
@@ -111,6 +111,26 @@ Spotify 側の更新で使えない機能が出ると、Android 版は設定画�
 > 3 で止められるのは、Apple の公証（有料の開発者登録が必要）を受けていないためです。気になる方は、[自分でビルド](#-開発)して使ってください。
 >
 > 動作を確かめたのは macOS 27 だけです。Mac 版には更新のお知らせが無いので、新しい版は Releases で確かめてください。
+
+<details>
+<summary><b>キーボードショートカット</b></summary>
+
+<br>
+
+| | キー | 動き |
+|:--|:--|:--|
+| 再生 | `スペース` | 再生／一時停止 |
+| | `⌘→` ／ `⌘←` | 次の曲／前の曲 |
+| | `⇧→` ／ `⇧←` | 5 秒進める／戻す |
+| | `⌘↑` ／ `⌘↓` | 音量を上げる／下げる |
+| | `⌘S` ・ `⌘R` ・ `⌥⇧B` | シャッフル・リピート・お気に入り |
+| 画面 | `⌘F` または `⌘K` | 検索 |
+| | `⌘1` ・ `⌘2` ・ `⌘3` ・ `⌘4` | ホーム・検索・ライブラリ・見つける（Glass だけ） |
+| | `⌘[` または `Esc` | 戻る |
+| | `⌘N` ・ `⌘,` | プレイリストやフォルダを作成・設定 |
+| ウインドウ | `⌘W` ・ `⌘M` ・ `⌃⌘F` | 閉じる（音楽は止まりません）・しまう・フルスクリーン |
+
+</details>
 
 <details>
 <summary><b>うまく動かないときは</b></summary>

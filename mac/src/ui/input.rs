@@ -1,7 +1,7 @@
 // 1 行の入力欄。gpui 0.3 に入力欄の部品が無いので、gpui の examples/input.rs を写して手を入れた（日本語の変換は EntityInputHandler が通す）
 use std::ops::Range;
 
-use crate::{Copy, Cut, Paste, SelectAll};
+use crate::keys::{Copy, Cut, Paste, SelectAll};
 use gpui::{
     App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler, Entity, EventEmitter,
     EntityInputHandler, FocusHandle, Focusable, GlobalElementId, Hsla, KeyBinding, LayoutId,

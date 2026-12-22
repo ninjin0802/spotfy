@@ -19,6 +19,19 @@ impl Root {
         cx.notify();
     }
 
+    /// 上に重ねたもの（シート・サイドメニュー）を閉じ、入力欄からも抜ける。キーで画面を替える前に呼ぶ
+    pub(crate) fn uncover(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sheet = None;
+        self.drawer_open = false;
+        window.focus(&self.focus, cx);
+    }
+
+    /// 窓を閉じる（赤いボタン・⌘W）。終わらずに隠すだけ（Dock のアイコンで戻る）。background がオフなら一時停止する
+    pub(crate) fn close(&mut self, cx: &mut Context<Self>) {
+        if !self.background.get() { self.simple("pause", cx); }
+        cx.hide();
+    }
+
     /// 戻る（⌘[・Esc・マウスの戻る）。シート → 全画面プレーヤー → …。ライブラリ内の検索を開いていれば、ページより後に閉じる
     pub(crate) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.sheet.take().is_some() { cx.notify(); return; }
