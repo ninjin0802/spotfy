@@ -221,11 +221,6 @@ fun SleepTimerSheet(bridge: Bridge, onDismiss: () -> Unit) {
     }
 }
 
-private object CreateIcons {
-    val playlist = line("M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z", 1.6f)
-    val folder = line("M3 6.5A1.5 1.5 0 0 1 4.5 5H10l2 2.5h7.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z", 1.6f)
-}
-
 /** ライブラリの「＋」：プレイリスト・フォルダを作る */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -238,8 +233,8 @@ fun CreateSheet(bridge: Bridge, onCreated: (Card) -> Unit, onDismiss: () -> Unit
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = state, containerColor = Surface, dragHandle = { Grip() }) {
         Column(Modifier.windowInsetsPadding(WindowInsets.navigationBars).padding(bottom = 16.dp)) {
             if (naming == null) {
-                CreateRow(CreateIcons.playlist, tr("プレイリスト", "Playlist"), tr("楽曲やエピソードでプレイリストを作成します", "Build a playlist with songs or episodes")) { naming = "playlist"; name = tr("マイプレイリスト", "My playlist") }
-                CreateRow(CreateIcons.folder, tr("フォルダ", "Folder"), tr("プレイリストを整理できます", "Organize your playlists")) { naming = "folder"; name = tr("新しいフォルダ", "New folder") }
+                CreateRow(line("M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z", 1.6f), tr("プレイリスト", "Playlist"), tr("楽曲やエピソードでプレイリストを作成します", "Build a playlist with songs or episodes")) { naming = "playlist"; name = tr("マイプレイリスト", "My playlist") }
+                CreateRow(line("M3 6.5A1.5 1.5 0 0 1 4.5 5H10l2 2.5h7.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z", 1.6f), tr("フォルダ", "Folder"), tr("プレイリストを整理できます", "Organize your playlists")) { naming = "folder"; name = tr("新しいフォルダ", "New folder") }
             } else {
                 val req = remember { FocusRequester() }
                 LaunchedEffect(Unit) { req.requestFocus() }
