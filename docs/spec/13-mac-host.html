@@ -96,7 +96,7 @@
 <h2>13.5 既知の制約</h2>
 <ul>
 <li>DRM は FairPlay（Widevine は無い）。UA は Safari を名乗る</li>
-<li>WebKit は、ほかの要素が鳴っているあいだ、音ありの <code>play()</code> を <code>NotAllowedError</code> で断る。ギャップレスの 2 台目はこれに当たる（直すのは段階 5）</li>
+<li>WebKit は、ほかの要素が鳴っているあいだ、音ありの <code>play()</code> を <code>NotAllowedError</code> で断る。ギャップレスの 2 台目はこれに当たるので、断られたときだけ音量 0 で始めて戻す（<a href="07-playback.html">7.4</a>）</li>
 <li>JIT を使わないモードでは、ページの <code>AudioContext</code> と <code>WebAssembly</code> も無くなる。Web Player の音の加工（音量の正規化）は、普通のモードでも Mac では動いていなかった（2026-12-22 に再生中の <code>_audioProcessor</code> で確かめた）ので、失うものは無い</li>
 <li>非公開の設定は、macOS の更新で無くなることがある</li>
 <li>ジャンルのタイルの画像は回さない（gpui の画像は回せない）</li>
