@@ -6,15 +6,16 @@
 
 **The Spotify Web Player, with the feel of the official app.**
 
-An unofficial Android app powered by a native UI and the Web Player's playback engine
+Unofficial Android and Mac apps powered by a native UI and the Web Player's playback engine
 
 [![Release](https://img.shields.io/github/v/release/ninjin0802/spotfy?label=release&color=1ed760)](https://github.com/ninjin0802/spotfy/releases/latest)
 [![CI](https://github.com/ninjin0802/spotfy/actions/workflows/ci.yml/badge.svg)](https://github.com/ninjin0802/spotfy/actions/workflows/ci.yml)
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7f52ff?logo=kotlin&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-Apple%20silicon-000000?logo=apple&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7f52ff?logo=kotlin&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-### [⬇ Download the latest APK](https://github.com/ninjin0802/spotfy/releases/latest) · [📖 User guide](docs/manual.en.md)
+### [⬇ Download the latest version (Android / Mac)](https://github.com/ninjin0802/spotfy/releases/latest) · [📖 User guide](docs/manual.en.md)
 
 [日本語](README.md) ・ **English**
 
@@ -36,8 +37,8 @@ An unofficial Android app powered by a native UI and the Web Player's playback e
 <td width="50%" valign="top">
 
 ### 📱 Feels like the official app
-Every screen is a native UI built with Jetpack Compose.
-Home, Search, Library and the player look and behave the way a phone app should.
+Every screen is a native UI (Jetpack Compose on Android, Rust and gpui on the Mac).
+Home, Search, Library and the player look and behave the way they should on each device.
 
 </td>
 <td width="50%" valign="top">
@@ -83,20 +84,33 @@ Share a debug log with a single tap.
 | 📡 **Cast** | Spotify Connect to PCs, speakers and TVs; switch between phone speaker and Bluetooth |
 | 🧭 **Menu** | Recents (grouped by day), What's new (releases and episodes from what you follow) |
 | 👥 **Social** | Edit your profile, followers / following, follow other users |
-| 🎨 **Theme** | 9 accent colors, AMOLED black |
+| 🎨 **Theme** | Classic or Glass (Apple Music style), 9 accent colors, AMOLED black |
 | 🌐 **Language** | English or Japanese, following your device or chosen in Settings → Language |
-| 🔄 **Updates** | The app tells you when a new version is out and installs it with one tap |
-| 🎚 **Audio quality** | Separate settings for Wi-Fi and mobile data (free plan: up to AAC 128 kbps) |
+| 🔄 **Updates** | (Android) The app tells you when a new version is out and installs it with one tap |
+| 🎚 **Audio quality** | Separate settings for Wi-Fi and mobile data on Android (free plan: up to AAC 128 kbps) |
+| 💻 **Mac** | Media keys and Control Center, volume bar, playback that continues after you close the window |
 
 <br>
 
 ## 📦 Install
 
+### Android
+
 1. Download `spotfy-*.apk` from [**Releases**](https://github.com/ninjin0802/spotfy/releases/latest)
 2. Open it on your device to install (the first time you need to allow "unknown apps")
 3. Open the app and sign in with your Spotify account
 
-See the [user guide](docs/manual.en.md) for how to use the app and what each setting does.
+### Mac (Apple silicon)
+
+1. Download `spotfy-mac-*.zip` from [**Releases**](https://github.com/ninjin0802/spotfy/releases/latest), open it, and move `spotfy.app` to Applications
+2. macOS blocks the first launch. Click Done, then go to System Settings → Privacy & Security, scroll down and click "Open Anyway" (first time only)
+3. Sign in with your Spotify account
+
+> [!WARNING]
+> The Mac app is not notarized by Apple, which is why step 2 is needed. If you'd rather not do that, build it yourself (see Development).
+> It has only been tested on macOS 27, and it does not tell you about new versions, so check Releases.
+
+See the [user guide](docs/manual.en.md) for how to use the app and what each setting does (written for Android).
 
 > [!NOTE]
 > Works with free accounts. Premium / official-app-only features such as lossless audio, Jam and downloads are not available.
@@ -144,6 +158,7 @@ flowchart LR
     UI --> Media
 ```
 
+- The Mac app works the same way: a hidden WKWebView runs the Web Player, using the same `bridge.js` and `polyfill.js` as Android
 - Android WebView adds an `X-Requested-With` header to every request, which stops Spotify Connect playback commands from being delivered. The app re-sends only those playback requests itself
 - Search and history call the Web Player's own GraphQL loader and render the results natively (the same idea as [Myspoti](https://github.com/kota-zo/myspoti); no code is copied)
 
@@ -155,13 +170,17 @@ flowchart LR
 ./gradlew assembleDebug      # debug build
 ./gradlew assembleRelease    # release build (needs a signing key)
 scripts/smoke-test.sh        # check startup flows on an emulator
+
+(cd mac && cargo run --release)   # run the Mac app (needs Rust)
+(cd mac && cargo test)            # Mac tests
+scripts/mac-app.sh                # package spotfy.app (zip in build/)
 ```
 
 | Item | Version |
 |:--|:--|
 | minSdk / targetSdk | 26 / 36 |
-| Android Gradle Plugin | 8.13 |
-| Kotlin | 2.2 |
+| Android Gradle Plugin | 9.4.1 |
+| Kotlin | 2.4.21 |
 | Dependencies | `androidx.webkit`, Jetpack Compose, Coil, Palette |
 
 <details>
@@ -193,6 +212,7 @@ The version lives only in the `VERSION` file at the repository root (`major.mino
 3. Open a PR from your branch and merge it into main once CI passes
 4. Run `scripts/release.sh` on the latest main
    - Builds a signed APK, pushes a `v<version>` tag and publishes the APK with that changelog section to GitHub Releases (adding a download link and a compare link to the previous version)
+   - To ship the Mac app too, run `MAC=1 scripts/release.sh` on an Apple silicon Mac (also uploads `spotfy-mac-<version>.zip`)
    - Stops if the tag already exists, there are uncommitted changes, HEAD is not the latest main, or the changelog section is missing or has no `###` headings
    - Runs `scripts/smoke-test.sh` before tagging and stops on failure (`SKIP_SMOKE=1` only when in a hurry)
 
@@ -210,6 +230,7 @@ GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on 
 - Song-join tests (`scripts/seam-test.mjs`: a fake Web Player mimics the real media elements' quirks — lagging when sound starts, uneven seek times, the playing element stalling when DRM work piles up — and checks that crossfade and gapless joins never cut out, rewind or switch abruptly. It also covers the volume after a join, short songs, ads between songs, and pausing or seeking mid-join)
 - A build with the release configuration (signed with the debug key, since CI has no signing key)
 - Smoke tests on emulators (Android 15 and Android 8)
+- Tests and a release build of the Mac app
 
 What `scripts/smoke-test.sh` checks:
 

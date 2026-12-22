@@ -123,7 +123,7 @@ pub fn settings(root: &Root, page: &str, cx: &mut Context<Root>) -> AnyElement {
             rows.push(div().w_full().pt_6().pb_2().flex().flex_col().items_center()
                 .child(div().text_size(px(26.)).font_weight(FontWeight::BOLD).child("spotfy"))
                 .child(div().mt_2().px_3().py_1().rounded_full().bg(rgba(c.accent << 8 | 0x26)).text_color(rgb(c.accent)).text_size(px(13.)).font_weight(FontWeight::BOLD)
-                    .child(format!("{} {}", tr("バージョン", "Version"), env!("CARGO_PKG_VERSION"))))
+                    .child(format!("{} {}", tr("バージョン", "Version"), include_str!("../../../VERSION").trim())))
                 .child(div().mt_3().px_6().text_color(rgb(c.sub)).text_size(px(13.)).child(tr("Spotify Web Player を、公式アプリのような操作感で", "The Spotify Web Player, with the feel of the official app")))
                 .into_any_element());
         }

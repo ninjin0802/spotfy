@@ -6,15 +6,16 @@
 
 **Spotify Web Player を、公式アプリのような操作感で。**
 
-ネイティブ UI × Web Player の再生エンジンで動く、非公式の Android アプリ
+ネイティブ UI × Web Player の再生エンジンで動く、非公式の Android アプリと Mac アプリ
 
 [![Release](https://img.shields.io/github/v/release/ninjin0802/spotfy?label=release&color=1ed760)](https://github.com/ninjin0802/spotfy/releases/latest)
 [![CI](https://github.com/ninjin0802/spotfy/actions/workflows/ci.yml/badge.svg)](https://github.com/ninjin0802/spotfy/actions/workflows/ci.yml)
 ![Android](https://img.shields.io/badge/Android-8.0%2B-3ddc84?logo=android&logoColor=white)
-![Kotlin](https://img.shields.io/badge/Kotlin-2.2-7f52ff?logo=kotlin&logoColor=white)
+![macOS](https://img.shields.io/badge/macOS-Apple%20silicon-000000?logo=apple&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7f52ff?logo=kotlin&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-### [⬇ 最新の APK をダウンロード](https://github.com/ninjin0802/spotfy/releases/latest) ・ [📖 取扱説明書](docs/manual.md)
+### [⬇ 最新版をダウンロード（Android・Mac）](https://github.com/ninjin0802/spotfy/releases/latest) ・ [📖 取扱説明書](docs/manual.md)
 
 **日本語** ・ [English](README.en.md)
 
@@ -33,8 +34,8 @@
 <td width="50%" valign="top">
 
 ### 📱 公式アプリに近い操作感
-画面はすべて Jetpack Compose で描いたネイティブ UI。
-ホーム・検索・ライブラリ・プレーヤーを、スマホに合った見た目と動きで使えます。
+画面はすべてネイティブ UI（Android は Jetpack Compose、Mac は Rust と gpui）。
+ホーム・検索・ライブラリ・プレーヤーを、スマホにも Mac にも合った見た目と動きで使えます。
 
 </td>
 <td width="50%" valign="top">
@@ -80,20 +81,33 @@ Spotify 側の更新で使えない機能が出ると、設定画面でお知ら
 | 📡 **キャスト** | Spotify Connect で PC・スピーカー・テレビへ、スピーカー／Bluetooth の切り替え |
 | 🧭 **メニュー** | 最近（再生したものを日ごとに）、あなたへのおすすめ新着（フォロー中のリリース・エピソード） |
 | 👥 **ソーシャル** | プロフィールの編集、フォロワー／フォロー中、ほかのユーザーのフォロー |
-| 🎨 **テーマ** | アクセントカラー 9 色、AMOLED ブラック |
+| 🎨 **テーマ** | Classic と Glass（Apple Music 風）、アクセントカラー 9 色、AMOLED ブラック |
 | 🌐 **言語** | 端末の言語に合わせて日本語／英語。設定の「言語」で固定もできる |
-| 🔄 **アップデート** | 新しい版が出るとアプリ内でお知らせ。ボタン 1 つでダウンロードしてインストール |
-| 🎚 **音質** | Wi-Fi／モバイルデータ通信で別々に設定（無料プランは AAC 128 kbps まで） |
+| 🔄 **アップデート** | （Android）新しい版が出るとアプリ内でお知らせ。ボタン 1 つでダウンロードしてインストール |
+| 🎚 **音質** | Android は Wi-Fi／モバイルデータ通信で別々に設定（無料プランは AAC 128 kbps まで） |
+| 💻 **Mac** | メディアキーとコントロールセンター、音量バー、窓を閉じても続く再生 |
 
 <br>
 
 ## 📦 インストール
 
+### Android
+
 1. [**Releases**](https://github.com/ninjin0802/spotfy/releases/latest) から `spotfy-*.apk` をダウンロード
 2. 端末で開いてインストール（初回は「提供元不明のアプリ」の許可が必要です）
 3. アプリを開き、Spotify アカウントでログイン
 
-使い方と設定の意味は [取扱説明書](docs/manual.md) にまとめています。
+### Mac（Apple シリコン）
+
+1. [**Releases**](https://github.com/ninjin0802/spotfy/releases/latest) から `spotfy-mac-*.zip` をダウンロードして開き、`spotfy.app` を「アプリケーション」へ移す
+2. 開くと「開いていません」と止められます。「完了」を押し、システム設定 → プライバシーとセキュリティの下のほうにある「このまま開く」を押してください（最初の 1 回だけ）
+3. Spotify アカウントでログイン
+
+> [!WARNING]
+> Mac 版は Apple の公証を受けていません（2 の手順が要るのはこのためです）。気になる方は、下の「開発」の手順で自分でビルドしてください。
+> 動作を確かめたのは macOS 27 だけです。新しい版のお知らせは出ないので、Releases で確かめてください。
+
+使い方と設定の意味は [取扱説明書](docs/manual.md) にまとめています（Android 版の説明です）。
 
 > [!NOTE]
 > 表示は端末の言語に合わせて **日本語・英語** が切り替わります（Android 13 以降は、このアプリだけ言語を変えることもできます）。
@@ -143,6 +157,7 @@ flowchart LR
     UI --> Media
 ```
 
+- Mac 版も同じしくみです。見えない WKWebView で Web Player を動かし、`bridge.js`・`polyfill.js` は Android 版と同じファイルを使います（[仕様](docs/spec/13-mac-host.html)）
 - Android WebView はすべての通信に `X-Requested-With` ヘッダーを付けるため、Spotify Connect の再生コマンドが届かなくなります。再生操作の通信だけをアプリから送り直して解決しています
 - 検索・履歴は Web Player 自身の GraphQL ローダーを呼び、結果をアプリ側で描画しています（[Myspoti](https://github.com/kota-zo/myspoti) と同じ考え方。コードは流用していません）
 
@@ -154,13 +169,17 @@ flowchart LR
 ./gradlew assembleDebug      # デバッグ版
 ./gradlew assembleRelease    # リリース版（署名鍵が必要）
 scripts/smoke-test.sh        # エミュレーターで起動まわりを確認
+
+(cd mac && cargo run --release)   # Mac 版を動かす（Rust が必要）
+(cd mac && cargo test)            # Mac 版のテスト
+scripts/mac-app.sh                # Mac 版を spotfy.app にまとめる（build/ に zip）
 ```
 
 | 項目 | バージョン |
 |:--|:--|
 | minSdk / targetSdk | 26 / 36 |
-| Android Gradle Plugin | 8.13 |
-| Kotlin | 2.2 |
+| Android Gradle Plugin | 9.4.1 |
+| Kotlin | 2.4.21 |
 | 依存ライブラリ | `androidx.webkit`、Jetpack Compose、Coil、Palette |
 
 <details>
@@ -192,6 +211,7 @@ keyPassword=...
 3. 作業ブランチで PR を作り、CI が通ったら main にマージする
 4. main の最新で `scripts/release.sh` を実行する
    - 署名付きでビルドし、`v<版>` のタグを付けて push、GitHub Releases に APK とその節の内容を上げます（最後に APK の案内と、前の版からの差分のリンクを足します）
+   - Mac 版も一緒に出すときは `MAC=1 scripts/release.sh`（Apple シリコンの Mac で。`spotfy-mac-<版>.zip` も上げます）
    - 同じ版のタグがある・コミットしていない変更がある・今のコミットが main の最新でない・CHANGELOG に節がない（見出し `###` が無い）、のどれかなら止まります
    - タグを付ける前に `scripts/smoke-test.sh` を実行し、失敗したら止まります（急ぐときだけ `SKIP_SMOKE=1`）
 
@@ -209,6 +229,7 @@ GitHub Actions（[`.github/workflows/ci.yml`](.github/workflows/ci.yml)）が、
 - つなぎ目のテスト（`scripts/seam-test.mjs`。偽物の Web Player で実機の再生要素のくせ（音を出し始めると遅れる・シークの時間がばらつく・鍵の処理が重いと鳴っている方が止まる）をまね、クロスフェード・ギャップレスで聞こえる音が途切れない・巻き戻らない・ぶつっと切り替わらないことを確かめる。つなぎ目のあとの音量、短い曲、曲のあいだの広告、つなぎ目の途中の一時停止・シークも確かめる）
 - リリース設定でのビルド（CI には署名鍵が無いのでデバッグ鍵で署名）
 - エミュレーターでのスモークテスト（Android 15 と Android 8）
+- Mac 版のテストとリリースビルド
 
 `scripts/smoke-test.sh` が確かめること：
 
