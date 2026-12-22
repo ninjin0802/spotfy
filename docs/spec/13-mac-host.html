@@ -94,7 +94,7 @@
 <h2>13.5 既知の制約</h2>
 <ul>
 <li>DRM は FairPlay（Widevine は無い）。UA は Safari を名乗る</li>
-<li>WebKit は、ほかの要素が鳴っているあいだ、音ありの <code>play()</code> を <code>NotAllowedError</code> で断る。ギャップレスの 2 台目はこれに当たるので、<code>bridge.js</code> は、断られたときだけ音量 0 で始め、鳴り始めてから戻す（Android では断られないので、動きは変わらない）</li>
+<li>WebKit は、ほかの要素が鳴っているあいだ、音ありの <code>play()</code> を <code>NotAllowedError</code> で断る。ギャップレスの 2 台目はこれに当たる（直すのは段階 5）</li>
 <li>非公開の設定は、macOS の更新で無くなることがある</li>
 <li>ジャンルのタイルの画像は回さない（gpui の画像は回せない）</li>
 <li>版の番号は <code>mac/Cargo.toml</code> の <code>version</code>。<code>VERSION</code>・<code>MIN_VERSION</code>・<code>release.sh</code> とは別</li>
