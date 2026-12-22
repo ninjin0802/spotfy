@@ -27,15 +27,29 @@ for s in 16 32 128 256 512; do
 done
 iconutil -c icns build/mac/icon.iconset -o "$app/Contents/Resources/spotfy.icns"
 
-# 使っているライブラリのライセンス（配るときに付ける決まり）
+# 使っているライブラリのライセンス（配るときに付ける決まり）。全文が入っていないものは、作者と MIT の本文を補う。補えないものがあれば止まる
+crates=$(cd mac && cargo metadata --format-version 1 --locked --filter-platform aarch64-apple-darwin |
+  jq -r '.packages[] | select(.source) | [.name, .version, .license // "-", (.authors | join(", ") | if . == "" then "-" else . end), .repository // "-", .manifest_path] | @tsv')
+apache=$(cut -f6 <<<"$crates" | while read -r m; do ls "$(dirname "$m")/LICENSE-APACHE" 2>/dev/null || true; done | sed -n 1p)
+[[ -n "$apache" ]] || { echo "Apache-2.0 の本文が見つかりません" >&2; exit 1; }
 {
   cat LICENSE; echo; echo "==== Lucide"; cat mac/icons/LICENSE
-  (cd mac && cargo metadata --format-version 1 --locked --filter-platform aarch64-apple-darwin) |
-    jq -r '.packages[] | select(.source) | [.name, .version, .license // "", .manifest_path] | @tsv' |
-    while IFS=$'\t' read -r name ver license manifest; do
-      printf '\n==== %s %s (%s)\n' "$name" "$ver" "$license"
-      find "$(dirname "$manifest")" -maxdepth 1 -type f \( -iname 'licen[sc]e*' -o -iname 'copying*' -o -iname 'notice*' \) -exec cat {} +
-    done
+  while IFS=$'\t' read -r name ver license authors repo manifest; do
+    printf '\n==== %s %s (%s)\n' "$name" "$ver" "$license"
+    dir=$(dirname "$manifest")
+    texts=$(find "$dir" -maxdepth 1 -type f \( -iname 'licen[sc]e*' -o -iname 'copying*' -o -iname 'notice*' \))
+    if [[ -n "$texts" ]]; then
+      while read -r f; do cat "$f"; echo; done <<<"$texts"
+    elif [[ "$license" == *MIT* ]]; then
+      printf 'MIT License\n\nCopyright (c) %s\n%s\n\n' "$([[ "$authors" == - ]] && echo "$name contributors" || echo "$authors")" "$repo"
+      sed -n '/^Permission is hereby/,$p' LICENSE
+    elif [[ "$license" == *Apache-2.0* ]]; then
+      printf 'Copyright %s\n%s\n\n' "$([[ "$authors" == - ]] && echo "$name contributors" || echo "$authors")" "$repo"
+      cat "$apache"
+    else
+      echo "$name $ver のライセンス（$license）の全文がありません" >&2; exit 1
+    fi
+  done <<<"$crates"
 } > "$app/Contents/Resources/LICENSES.txt"
 
 cat > "$app/Contents/Info.plist" <<PLIST
