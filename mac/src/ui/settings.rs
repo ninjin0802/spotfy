@@ -173,7 +173,7 @@ fn row(id: &'static str, t: &str, d: &str, c: Colors, f: impl Fn(&mut Root, &mut
     card(c).id(SharedString::from(format!("set-{id}"))).px_4().py(px(if c.glass { 8. } else { 12. })).flex().items_center().cursor_pointer().hover(|s| if c.glass { s } else { s.bg(c.hover()) })
         .on_click(cx.listener(move |this, _, _, cx| f(this, cx)))
         .child(texts(t, d, c.fg, c.sub))
-        .when(c.glass, |e| e.child(icon("glass/chevron").size(px(14.)).text_color(rgb(c.sub)))).into_any_element()
+        .when(c.glass, |e| e.child(icon("chevron").size(px(14.)).text_color(rgb(c.sub)))).into_any_element()
 }
 
 fn toggle(on: bool, c: Colors) -> gpui::Div {

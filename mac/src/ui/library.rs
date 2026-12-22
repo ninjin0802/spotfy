@@ -10,13 +10,13 @@ use gpui::{AnyElement, Context, Focusable as _, FontWeight, SharedString, div, l
 
 const FILTERS: [(&str, &str, &str); 4] = [("playlist", "プレイリスト", "Playlists"), ("show", "ポッドキャスト", "Podcasts"), ("album", "アルバム", "Albums"), ("artist", "アーティスト", "Artists")];
 
-/// ジャケット。お気に入りの曲は紫→ミントに ♥、保存したエピソードは緑にしおり
+/// ジャケット。お気に入りの曲は紫→ミントにハート、保存したエピソードは緑にしおり
 pub fn lib_cover(card: &Card, size: Option<f32>, c: Colors) -> AnyElement {
     let base = || { let d = div().flex_none().overflow_hidden().rounded(px(4.)).flex().items_center().justify_center(); match size { Some(s) => d.size(px(s)), None => d.w_full().aspect_square() } };
     match card.kind.as_str() {
         "liked" => base().bg(linear_gradient(135., linear_color_stop(rgb(0x450AF5), 0.), linear_color_stop(rgb(0xC4EFD9), 1.)))
-            .text_size(px(24.)).text_color(rgb(0xFFFFFF)).child("♥").into_any_element(),
-        "your-episodes" => base().bg(rgb(0x006450)).child(icon("lib/bookmark").size(px(24.)).text_color(rgb(c.accent))).into_any_element(),
+            .child(icon("heartFill").size(gpui::relative(0.5)).text_color(rgb(0xFFFFFF))).into_any_element(),
+        "your-episodes" => base().bg(rgb(0x006450)).child(icon("lib/bookmark").size(gpui::relative(0.5)).text_color(rgb(c.accent))).into_any_element(),
         _ => match size {
             Some(s) => cover(&card.image, s, card.round, c),
             None => base().bg(rgb(c.card2)).when(card.round, |d| d.rounded_full())

@@ -43,7 +43,7 @@ pub fn main(root: &Root, s: &PlayerState, size: Size<Pixels>, cx: &mut Context<R
     let arts = root.arts_of(&s.image);
     let (pane, h) = (root.nav.pane, f32::from(size.height));
     let actions = div().flex().flex_none().gap_3().pl_2()
-        .child(button("pl-like", if s.liked { "glass/starFill" } else { "glass/star" }, 17., 32., 0xFFFFFFFF).bg(rgba(0xFFFFFF24)).on_click(cx.listener(|this, _, _, cx| this.toggle_like(cx))))
+        .child(button("pl-like", if s.liked { "starFill" } else { "star" }, 17., 32., 0xFFFFFFFF).bg(rgba(0xFFFFFF24)).on_click(cx.listener(|this, _, _, cx| this.toggle_like(cx))))
         .child(button("pl-more", "more", 18., 32., 0xFFFFFFFF).bg(rgba(0xFFFFFF24)).on_click(cx.listener(|this, _, _, cx| this.player_menu(cx))));
     let names = |title: f32, artist: f32| div().flex_1().min_w_0().flex().flex_col()
         .child(div().text_size(px(title)).font_weight(FontWeight::SEMIBOLD).truncate().child(s.title.clone()))
@@ -79,9 +79,9 @@ pub fn main(root: &Root, s: &PlayerState, size: Size<Pixels>, cx: &mut Context<R
         .child(seek_track(root, 24., cx).mt(px(14.)).child(div().w_full().h(px(thick)).rounded_full().bg(rgba(0xFFFFFF40)).child(div().h_full().w(relative(frac)).rounded_full().bg(rgba(0xFFFFFFD9)))))
         .child(div().flex().justify_between().child(time(fmt_time(shown))).child(time(format!("-{}", fmt_time(dur - shown)))))
         .child(div().py_2().flex().items_center().justify_around()
-            .child(button("pl-prev", "prev", 38., 64., 0xFFFFFFFF).on_click(cx.listener(|this, _, _, cx| this.simple("prev", cx))))
-            .child(button("pl-play", if s.playing { "pause" } else { "play" }, 52., 80., 0xFFFFFFFF).on_click(cx.listener(|this, _, _, cx| this.toggle_play(cx))))
-            .child(button("pl-next", "next", 38., 64., 0xFFFFFFFF).on_click(cx.listener(|this, _, _, cx| this.simple("next", cx)))))
+            .child(button("pl-prev", "prev", 32., 64., 0xFFFFFFFF).on_click(cx.listener(|this, _, _, cx| this.simple("prev", cx))))
+            .child(button("pl-play", if s.playing { "pause" } else { "play" }, 42., 80., 0xFFFFFFFF).on_click(cx.listener(|this, _, _, cx| this.toggle_play(cx))))
+            .child(button("pl-next", "next", 32., 64., 0xFFFFFFFF).on_click(cx.listener(|this, _, _, cx| this.simple("next", cx)))))
         .children(crate::ui::volume::volume(root, "pl-volume", rgba(0xFFFFFFD9), cx).map(|d| d.w_full().pb_2()))
         .child(div().pb_4().flex().items_center().justify_between()
             .child(pane_button("pl-lyrics", "lyrics", pane == 1).on_click(cx.listener(|this, _, _, cx| this.set_pane(1, cx))))

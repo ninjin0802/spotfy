@@ -38,7 +38,7 @@ pub fn volume(root: &Root, id: &'static str, color: Rgba, cx: &mut Context<Root>
         .child(div().w_full().h(px(thick)).rounded_full().overflow_hidden().bg(rgba(0x80808066)).child(div().h_full().w(relative(v)).rounded_full().bg(color)));
     let dim = Rgba { a: 0.6, ..color };
     Some(div().id((id, 1usize)).flex().items_center().gap(px(8.))
-        .child(icon("glass/speakerLow").size(px(16.)).flex_none().text_color(dim))
+        .child(icon("speakerLow").size(px(16.)).flex_none().text_color(dim))
         .child(track)
-        .child(icon("glass/speakerHigh").size(px(18.)).flex_none().text_color(dim)))
+        .child(icon("speakerHigh").size(px(18.)).flex_none().text_color(dim)))
 }

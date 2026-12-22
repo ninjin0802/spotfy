@@ -44,7 +44,7 @@ pub fn recents(root: &Root, cx: &mut Context<Root>) -> AnyElement {
                 }
                 let round = r.round || r.uri.starts_with("spotify:artist:");
                 let image = if r.uri.contains(":collection") {
-                    div().size(px(56.)).flex_none().rounded(px(4.)).bg(rgb(0x5038A0)).flex().items_center().justify_center().text_size(px(22.)).child("♥").into_any_element()
+                    div().size(px(56.)).flex_none().rounded(px(4.)).bg(rgb(0x5038A0)).flex().items_center().justify_center().child(crate::icons::icon("heartFill").size(gpui::relative(0.5)).text_color(rgb(0xFFFFFF))).into_any_element()
                 } else { cover(&r.image, 56., round, c) };
                 let sub = if r.artist.is_empty() { kind_label(&r.uri).to_string() } else { format!("{} • {}", kind_label(&r.uri), r.artist) };
                 rows.push(row(format!("recent-{}", r.uri), image, &r.title, sub, c, r.uri.clone(), cx));

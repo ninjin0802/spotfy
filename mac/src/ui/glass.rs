@@ -29,7 +29,7 @@ pub fn title(text: &str, action: Option<AnyElement>) -> AnyElement {
 pub fn section_title(text: &str, c: Colors) -> AnyElement {
     div().px(px(20.)).pt(px(20.)).pb_2().flex().items_center()
         .child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).truncate().child(text.to_string()))
-        .child(icon("glass/chevron").ml_1().flex_none().size(px(13.)).text_color(rgb(c.sub))).into_any_element()
+        .child(icon("chevron").ml_1().flex_none().size(px(13.)).text_color(rgb(c.sub))).into_any_element()
 }
 
 fn row_line(left: f32, c: Colors) -> gpui::Div { div().ml(px(left)).h(px(1.)).bg(c.hairline()) }
@@ -97,10 +97,10 @@ pub fn browse(root: &Root, cx: &mut Context<Root>) -> AnyElement {
 
 pub fn kinds() -> [(&'static str, &'static str, &'static str); 4] {
     [
-        ("playlist", tr("プレイリスト", "Playlists"), "glass/playlist"),
-        ("artist", tr("アーティスト", "Artists"), "glass/mic"),
-        ("album", tr("アルバム", "Albums"), "glass/album"),
-        ("show", tr("ポッドキャスト", "Podcasts"), "glass/podcast"),
+        ("playlist", tr("プレイリスト", "Playlists"), "playlist"),
+        ("artist", tr("アーティスト", "Artists"), "mic"),
+        ("album", tr("アルバム", "Albums"), "album"),
+        ("show", tr("ポッドキャスト", "Podcasts"), "podcast"),
     ]
 }
 
@@ -225,7 +225,7 @@ pub fn page(root: &Root, uri: &str, cx: &mut Context<Root>) -> AnyElement {
         let meta = [if p.artist.is_empty() { "" } else { p.subtitle.as_str() }, &year].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
         let artist = p.artist_uri.clone();
         let cover = if p.image.is_empty() {
-            div().size(px(220.)).flex_none().rounded(px(10.)).bg(linear_gradient(135., linear_color_stop(rgb(0x450AF5), 0.), linear_color_stop(rgb(0xC4EFD9), 1.)))
+            div().size(px(220.)).flex_none().rounded(px(10.)).bg(linear_gradient(135., linear_color_stop(rgb(0x450AF5), 0.), linear_color_stop(rgb(0xC4EFD9), 1.))).flex().items_center().justify_center().child(icon("heartFill").size(px(96.)).text_color(rgb(0xFFFFFF)))
         } else { art(&p.image, Some(220.), 10., p.round, c).shadow_lg() };
         // Mac の「ミュージック」と同じく、ジャケットを左、名前とボタンを右（ボタンは下の端にそろえる）
         div().w_full().pt(px(60.)).pb(px(18.)).px(px(20.)).flex().gap(px(24.))

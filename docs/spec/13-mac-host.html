@@ -66,7 +66,7 @@
 <li>重ねる画面（全画面プレーヤー・歌詞・サイドメニュー・シート）は、押したことを下の画面に届けない</li>
 <li>設定：⌘, とアプリのメニュー「設定…」で開く（ページとして積み、戻るで閉じる）。並びと文言は Android の設定と同じ。値は settings.json に書き、ページ（shim.js）にも <code>__native.applySetting</code> で知らせる。ギャップレス・クロスフェード・音質は準備ができたときと変えたときに橋へ当て、色・言語・バックグラウンド再生はその場で効く。クロスフェードの秒は目盛りを押して 1〜12 秒から選ぶ。Mac にはモバイルデータ通信が無いので、音質の選択はひとつだけ。ページを読み直したとき（橋の準備ができるたび）も、今の値を全部 <code>__native.applySettings</code> で入れ直す。ログアウトは WebKit のサイトのデータを全部消し、Android と同じく前のアカウントの覚え（cache.json と画面の覚え）とデバッグログも消して（設定は残す）、ログインのページを開く。デバッグログは Finder で表示する</li>
 <li>検索：打つのが 220 ms 止まったら検索し、古い返事は捨てる。入力欄は自前（日本語の変換も通す）</li>
-<li>アイコンは Android の <code>object</code> にまとめたパス（<code>Theme.kt</code> の <code>ClassicIcons</code>・<code>GlassIcons</code>、<code>Screens.kt</code> の <code>LibIcons</code>、<code>Sheets.kt</code> の <code>MenuIcons</code>・<code>DevIcons</code>、<code>Extras.kt</code> の <code>QIcons</code>・<code>CreateIcons</code>、<code>NativeApp.kt</code> の <code>DrawerIcons</code>、<code>HomeScreen.kt</code> の <code>FeedIcons</code>）を、ビルドのときに SVG にする（写しを持たない）</li>
+<li>アイコンは Lucide（<code>lucide-static</code> 1.88.0、ISC ライセンス）。使うものだけを <code>mac/icons/</code> に置き、どちらのテーマでも同じものを使う。線だけなので、再生・一時停止・前・次と、お気に入りなどの「入っている」印は塗りつぶす。Android のアイコンは使わない</li>
 <li>シート（デバイス・キュー・タイマー・メニュー・作成・プロフィールの編集）：Android の下から出るシートの代わりに、窓の上の暗い幕に下寄せの板（幅 480 まで）を重ねる。同時に出すのはひとつだけ。外を押すか戻る（Esc・⌘[）で閉じる。戻るは シート → サイドメニュー → 歌詞の全画面 → 全画面プレーヤー → ライブラリの検索 → ページ の順に閉じる</li>
 <li>ドロワーから開く画面はページと同じ積み方で、<code>app:profile:&lt;id&gt;</code>・<code>app:follows:&lt;id&gt;:&lt;true|false&gt;</code>・<code>app:recents</code>・<code>app:news</code>・<code>app:settings[:&lt;ページ&gt;]</code> の名前で積む</li>
 <li>画像は <code>*.scdn.co</code>・<code>*.spotifycdn.com</code> の https だけを取りに行く（ユーザー名・ポートの付いた URL は断る）。リダイレクトは追わず、8 MB で打ち切る</li>
@@ -74,7 +74,7 @@
 </ul>
 
 <h3>Glass のテーマ</h3>
-<p>Mac の「ミュージック」（macOS 26 以降）の見た目に合わせる。色・アイコン・中身は Android の Glass と同じで、並びと寸法は Mac のものにする。明るい・暗いは Mac の設定に従う（全画面プレーヤーはいつも暗い）。設定の「テーマ」で切り替え、その場で変わる。</p>
+<p>Mac の「ミュージック」（macOS 26 以降）の見た目に合わせる。色と中身は Android の Glass と同じで、並びと寸法は Mac のものにする。明るい・暗いは Mac の設定に従う（全画面プレーヤーはいつも暗い）。設定の「テーマ」で切り替え、その場で変わる。</p>
 <ul>
 <li>窓：上の帯を描かず、窓いっぱいに出す。信号機のボタンはサイドバーの中。サイドバーの上端・画面の見出し・ページの上の帯をつかむと窓が動き、2 回押すと Mac の設定どおり拡大・しまう。Classic は高さ 40 の帯を自分で描く（ログインのページを出しているときはどちらも）</li>
 <li>サイドバー：幅 240 の中に、8 の余白で浮いた角丸 18 の板。上から 検索・ホーム・見つける、「ライブラリ」（最近追加した項目・プレイリスト・アーティスト・アルバム・ポッドキャスト）、「プレイリスト」（お気に入りの曲と自分のプレイリスト）、いちばん下にアカウント（押すとサイドメニュー）。行は高さ 30・文字 13、選んだ行に地を敷き、アイコンはいつもアクセント。一覧にあるプレイリストを開いているときは、その行だけを選んだ見た目にする</li>

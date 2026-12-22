@@ -49,11 +49,11 @@ fn item(id: &'static str, lead: AnyElement, label: &str, c: Colors) -> gpui::Sta
 
 fn ic(name: &'static str, c: Colors) -> AnyElement { icon(name).size(px(if c.glass { 22. } else { 26. })).text_color(rgb(if c.glass { c.fg } else { c.sub })).into_any_element() }
 
-/// お気に入りの曲の紫からミントの四角に ♥
+/// お気に入りの曲の紫からミントの四角にハート
 fn heart(c: Colors) -> AnyElement {
-    if c.glass { return ic("glass/heart", c); }
+    if c.glass { return ic("heart", c); }
     div().size(px(26.)).rounded(px(3.)).bg(linear_gradient(135., linear_color_stop(rgb(0x450AF5), 0.), linear_color_stop(rgb(0xC4EFD9), 1.)))
-        .flex().items_center().justify_center().text_size(px(12.)).child("♥").into_any_element()
+        .flex().items_center().justify_center().child(icon("heartFill").size(gpui::relative(0.5)).text_color(rgb(0xFFFFFF))).into_any_element()
 }
 
 /// 見出しの下に項目を並べる。Glass は項目を角の丸いカードにまとめる
