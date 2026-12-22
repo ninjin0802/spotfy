@@ -2,7 +2,7 @@
 use crate::Root;
 use crate::icons::icon;
 use crate::ui::parts::{cover, fmt_time};
-use gpui::{Bounds, ClickEvent, Context, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, canvas, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, rgba};
+use gpui::{Bounds, ClickEvent, Context, DispatchPhase, FontWeight, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, canvas, div, linear_color_stop, linear_gradient, prelude::*, px, relative, rgb, rgba};
 
 /// 押した位置を、シークの線の上の割合（0〜1）にする
 pub fn frac(b: Bounds<Pixels>, x: Pixels) -> f32 {
@@ -10,22 +10,23 @@ pub fn frac(b: Bounds<Pixels>, x: Pixels) -> f32 {
     if w <= 0.0 { 0.0 } else { (f32::from(x - b.origin.x) / w).clamp(0.0, 1.0) }
 }
 
-/// シークの線をつかんだまま動かした・離したを受ける（プレーヤー全体に付ける）
-pub fn seek_area(d: gpui::Div, cx: &mut Context<Root>) -> gpui::Div {
-    d.on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
-            if this.seek.dragging.is_some() && e.pressed_button == Some(MouseButton::Left) { this.seek.dragging = Some(frac(this.seek_bounds.get(), e.position.x)); cx.notify(); }
-        }))
-        .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.seek_release(cx)))
-        // 窓の外で離したときも、つまみを放す
-        .on_mouse_up_out(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, cx| this.seek_release(cx)))
-}
-
 /// シークの線の置き場（高さ h）。押した所から始める
 pub fn seek_track(root: &Root, h: f32, cx: &mut Context<Root>) -> gpui::Stateful<gpui::Div> {
-    let bounds = root.seek_bounds.clone();
+    let (bounds, me) = (root.seek_bounds.clone(), cx.entity());
     div().id("pl-seek").h(px(h)).flex_none().flex().items_center().cursor_pointer().relative()
         .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, cx| { this.seek.dragging = Some(frac(this.seek_bounds.get(), e.position.x)); cx.notify(); }))
-        .child(canvas(move |b, _, _| bounds.set(b), |_, _, _, _| {}).absolute().size_full())
+        // 線の外へ出ても、窓のどこで離しても、つかんだまま追いかける（音量と同じ）
+        .child(canvas(move |b, _, _| bounds.set(b), move |_, _, window, _| {
+            let up = me.clone();
+            window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                if phase != DispatchPhase::Capture { return; }
+                me.update(cx, |this, cx| {
+                    if this.seek.dragging.is_none() { return; }
+                    if e.pressed_button == Some(MouseButton::Left) { this.seek.dragging = Some(frac(this.seek_bounds.get(), e.position.x)); cx.notify(); } else { this.seek_release(cx) }
+                });
+            });
+            window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| if phase == DispatchPhase::Capture { up.update(cx, |this, cx| this.seek_release(cx)) });
+        }).absolute().size_full())
 }
 
 /// size は窓の大きさ。プレーヤーを窓いっぱいに出し、その下に流すと歌詞などが続く
@@ -39,7 +40,7 @@ pub fn player(root: &Root, size: gpui::Size<Pixels>, cx: &mut Context<Root>) -> 
     let f = if dur > 0 { (shown as f32 / dur as f32).clamp(0.0, 1.0) } else { 0.0 };
     let side = (f32::from(h) - 345.).clamp(140., 480.);
     let icon_btn = |id: &'static str, name: &'static str, size: f32, color: u32| div().id(id).size(px(size + 16.)).flex().items_center().justify_center().rounded_full().cursor_pointer().child(icon(name).size(px(size)).text_color(rgb(color)));
-    let main = if c.glass { crate::ui::glass_player::main(root, s, size, cx) } else { seek_area(div(), cx).w_full().h(h).flex_none().flex().flex_col().items_center().px(px(24.)).pt_3().pb_4()
+    let main = if c.glass { crate::ui::glass_player::main(root, s, size, cx) } else { div().w_full().h(h).flex_none().flex().flex_col().items_center().px(px(24.)).pt_3().pb_4()
         .bg(linear_gradient(180., linear_color_stop(rgb(root.art_of(&s.image)), 0.), linear_color_stop(rgb(c.bg), 0.85)))
         // 上段：閉じる・どこから再生中か・メニュー
         .child(div().w_full().flex().items_center()
@@ -89,7 +90,7 @@ pub fn player(root: &Root, size: gpui::Size<Pixels>, cx: &mut Context<Root>) -> 
     div().size_full().relative().bg(rgb(c.bg)).text_color(rgb(c.fg)).occlude()
         // Glass の歌詞・キューの面では、下に続くものを出さない（流すのはその面の中だけ）
         .child(div().id("pl-scroll").size_full().overflow_y_scroll().restrict_scroll_to_axis().track_scroll(&root.player_scroll).flex().flex_col().items_center().child(main).when(!c.glass || root.nav.pane == 0, |d| d.child(extras)))
-        .when(root.lyrics_open, |d| d.child(crate::ui::lyrics::full(root, s, cx)))
+        .when(root.nav.lyrics, |d| d.child(crate::ui::lyrics::full(root, s, cx)))
         .into_any_element()
 }
 

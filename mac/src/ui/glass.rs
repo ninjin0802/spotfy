@@ -140,7 +140,7 @@ pub fn mini(root: &Root, cx: &mut Context<Root>) -> AnyElement {
     let remote = s.is_some_and(|s| !s.device.is_empty());
     let progress = s.filter(|s| s.dur > 0.).map_or(0., |s| (s.position_now() / s.dur).clamp(0., 1.) as f32);
     let track = div().id("mini").flex_1().min_w_0().h(px(44.)).flex().items_center().gap(px(9.)).cursor_pointer()
-        .on_click(cx.listener(|this, _, _, cx| if this.state.as_ref().is_some_and(|s| s.has) { this.nav.open_player(); cx.notify(); }))
+        .on_click(cx.listener(|this, _, _, cx| this.open_player(cx)))
         .child(art(s.map_or("", |s| s.image.as_str()), Some(36.), 6., false, c))
         .child(div().flex_1().min_w_0().flex().flex_col()
             .child(div().text_size(px(12.)).line_height(px(15.)).font_weight(FontWeight::SEMIBOLD).truncate().child(title))
@@ -181,7 +181,8 @@ fn top_bar(root: &Root, p: Option<&Page>, photo: bool, scrolled: bool, cx: &mut 
         [circle("page-follow", if saved { "check" } else { "add" }, photo, c).on_click(cx.listener(move |this, _, _, cx| this.follow_page(&uri, !saved, cx))),
             circle("page-more", "more", photo, c).on_click(cx.listener(move |this, _, _, cx| this.open_menu(target.clone(), cx)))]
     });
-    super::window_drag(div().id("page-bar")).absolute().top_0().left_0().right_0().h(px(52.)).px_3().flex().items_center().gap_2()
+    // 下に隠れた曲の行へ、押したことを届けない（流す操作は通す）
+    super::window_drag(div().id("page-bar")).block_mouse_except_scroll().absolute().top_0().left_0().right_0().h(px(52.)).px_3().flex().items_center().gap_2()
         .when(scrolled, |d| d.bg(rgba(c.surface << 8 | 0xF2)).border_b_1().border_color(c.hairline()))
         .child(div().w(px(96.)).child(circle("page-back", "back", photo, c).on_click(cx.listener(|this, _, window, cx| this.go_back(window, cx)))))
         .child(div().flex_1().min_w_0().text_center().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).truncate().when_some(p.filter(|_| scrolled), |d, p| d.child(p.title.clone())))

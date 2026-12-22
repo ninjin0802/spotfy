@@ -28,6 +28,8 @@ pub fn next_frame(window: &mut Window, cx: &mut App) {
     let pics = cx.default_global::<Pics>();
     let last = pics.frame;
     pics.frame += 1;
+    // 読めなかったものは、画面から外れたら忘れて、次に出すときに読み直す
+    pics.items.retain(|_, (i, used)| *used >= last || !matches!(i.get(), Some(Err(_))));
     let loaded: Vec<(SharedString, u64, Arc<RenderImage>)> = pics.items.iter().filter_map(|(k, (i, used))| Some((k.clone(), *used, i.get()?.ok()?))).collect();
     let sizes: Vec<(u64, usize)> = loaded.iter().map(|(_, used, i)| (*used, bytes(i))).collect();
     for n in victims(&sizes, last, CAP) {
@@ -35,6 +37,9 @@ pub fn next_frame(window: &mut Window, cx: &mut App) {
         cx.drop_image(loaded[n].2.clone(), Some(window));
     }
 }
+
+/// 読めなかったものを忘れて、次に描くときに読み直す（橋の準備ができた＝つながったとき）
+pub fn forget_failed(cx: &mut App) { cx.default_global::<Pics>().items.retain(|_, (i, _)| !matches!(i.get(), Some(Err(_)))); }
 
 fn load(url: &SharedString, window: &mut Window, cx: &mut App) -> Option<Arc<RenderImage>> {
     let frame = cx.default_global::<Pics>().frame;

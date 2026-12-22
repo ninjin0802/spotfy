@@ -111,7 +111,6 @@ pub(crate) struct Root {
     art_pending: std::collections::HashSet<String>,
     /// 歌詞（曲の URI と、読めたもの）。歌詞の全画面を出しているか、全画面で最後に送った行
     lyrics: Option<(String, Option<lyrics::Lyrics>)>,
-    pub(crate) lyrics_open: bool,
     /// キュー（読んだときの曲の URI と中身）、編集中か、つかんでいる行
     queue_for: String,
     pub(crate) queue: Option<queue::Queue>,
@@ -229,7 +228,7 @@ impl Root {
             library: cached(&store, "library").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             browse: cached(&store, "browse").map(|v| Card::parse_list(&v)).unwrap_or_default(),
             facet: String::new(), feeds: Default::default(),
-            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), volume_drag: None, seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), flow: 0., art_pending: Default::default(), lyrics: None, queue_for: String::new(), queue: None, queue_edit: false, qdrag: None, timer: Default::default(), timer_task: None, devices: None, dev_busy: None, dev_failed: None, about: None, next_up: None, lyrics_open: false, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), player_scroll: Default::default(), menu_info: None, menu_go: None, menu_lib: None, create_kind: None, create_input, feed_pages: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
+            pages: PageCache::default(), page_scroll: Default::default(), seek: Default::default(), volume_drag: None, seek_bounds: Default::default(), lib: Default::default(), sheet: None, toast: None, search: Default::default(), search_input, lib_input, failed: Default::default(), bitrate: None, user: cached(&store, "user").and_then(|v| model::User::parse(&v)), drawer_open: false, recents: cached(&store, "recents").map(|v| model::Recent::parse_list(&v)), news: Default::default(), news_type: "", profiles: Default::default(), follows: Default::default(), follow_on: Default::default(), profile_input, saving: false, art: Default::default(), flow: 0., art_pending: Default::default(), lyrics: None, queue_for: String::new(), queue: None, queue_edit: false, qdrag: None, timer: Default::default(), timer_task: None, devices: None, dev_busy: None, dev_failed: None, about: None, next_up: None, lyrics_shown: Default::default(), lyrics_scroll: Default::default(), player_scroll: Default::default(), menu_info: None, menu_go: None, menu_lib: None, create_kind: None, create_input, feed_pages: Default::default(), xf_last: 5, background, store, _tasks: vec![ipc, evals, tick, ticker] }
     }
 
     fn on_ipc(&mut self, msg: &str, cx: &mut Context<Self>) {
@@ -256,6 +255,8 @@ impl Root {
             Some(PageEvent::State(s)) => {
                 // 次の起動ですぐ出せるよう、曲が変わったときだけ覚える（一時停止として）
                 if s.has && self.state.as_ref().is_none_or(|o| o.uri != s.uri) { let _ = self.store.cache_set("player", &s.cache_json()); }
+                // ほかのデバイスへ移ると音量バーが消えるので、つかんでいた音量をここで覚える
+                if !s.device.is_empty() { self.volume_release(cx); }
                 self.state = Some(s);
                 cx.notify();
             }
@@ -306,6 +307,8 @@ impl Root {
             let _ = this.store.cache_set("home", &h.to_json().to_string());
             this.home = Some(h);
         });
+        ui::pic::forget_failed(cx);
+        self.read_browse_news(cx);
         self.reload_library(cx);
         self.run(api::browse(&self.bridge), "browse", cx, |this, b, _| {
             let _ = this.store.cache_set("browse", &serde_json::Value::from(b.iter().map(Card::to_json).collect::<Vec<_>>()).to_string());
@@ -356,9 +359,14 @@ impl Root {
         cx.notify();
     }
 
+    /// 「見つける」を出していれば、新着を読む
+    fn read_browse_news(&mut self, cx: &mut Context<Self>) {
+        if self.nav.tab == Tab::Browse && self.ready { self.run(api::whats_new(&self.bridge, "music"), "news:music", cx, |this, l, _| { this.news.insert("music", l); }); }
+    }
+
     pub(crate) fn select(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.nav.select(tab);
-        if tab == Tab::Browse && self.ready { self.run(api::whats_new(&self.bridge, "music"), "news:music", cx, |this, l, _| { this.news.insert("music", l); }); }
+        self.read_browse_news(cx);
         cx.notify();
     }
 
@@ -479,7 +487,7 @@ impl Root {
     pub(crate) fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.sheet.take().is_some() { cx.notify(); return; }
         if std::mem::take(&mut self.drawer_open) { cx.notify(); return; }
-        if self.nav.player_open && std::mem::take(&mut self.lyrics_open) { cx.notify(); return; }
+        if self.nav.player_open && std::mem::take(&mut self.nav.lyrics) { cx.notify(); return; }
         let lib_query = !self.nav.player_open && self.nav.tab == Tab::Library && self.nav.top().is_none() && self.lib.query.take().is_some();
         let page = !self.nav.player_open && self.nav.top().is_some();
         // Glass のライブラリで開いた種類の一覧も、ホームへ戻る前に閉じる
@@ -675,14 +683,21 @@ impl Root {
     }
 
     /// ミニプレーヤーの歌詞・キューのボタン（Glass）：その面でプレーヤーを開く
-    pub(crate) fn open_pane(&mut self, pane: u8, cx: &mut Context<Self>) { self.nav.open_player(); self.set_pane(pane, cx); }
+    pub(crate) fn open_pane(&mut self, pane: u8, cx: &mut Context<Self>) { self.open_player(cx); self.set_pane(pane, cx); }
+
+    /// 全画面プレーヤーを、いちばん上から開く
+    pub(crate) fn open_player(&mut self, cx: &mut Context<Self>) {
+        if !self.state.as_ref().is_some_and(|s| s.has) { return; }
+        self.nav.open_player();
+        self.player_scroll.set_offset(gpui::Point::default());
+        // つまみをつかんだまま閉じていたら、忘れる
+        self.seek.dragging = None;
+        cx.notify();
+    }
 
     /// サイドバーの「ライブラリ」の行（Glass）。kind が None なら最近追加した項目
     pub(crate) fn open_kind(&mut self, kind: Option<&'static str>, cx: &mut Context<Self>) {
-        if self.nav.tab == Tab::Library { while self.nav.top().is_some() { self.nav.back(); } }
-        self.nav.player_open = false;
-        self.nav.tab = Tab::Library;
-        self.nav.typing = false;
+        self.nav.select_root(Tab::Library);
         self.lib.filter = kind;
         cx.notify();
     }

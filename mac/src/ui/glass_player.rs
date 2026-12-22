@@ -7,7 +7,7 @@ use crate::lyrics::lyrics_line;
 use crate::model::device_icon;
 use crate::ui::glass::art;
 use crate::ui::parts::fmt_time;
-use crate::ui::player::{seek_area, seek_track};
+use crate::ui::player::seek_track;
 use gpui::{AnyElement, BoxShadow, Context, FontWeight, Pixels, SharedString, Size, Stateful, div, point, prelude::*, px, relative, rgb, rgba};
 use std::f32::consts::TAU;
 
@@ -87,7 +87,7 @@ pub fn main(root: &Root, s: &PlayerState, size: Size<Pixels>, cx: &mut Context<R
             .child(pane_button("pl-lyrics", "lyrics", pane == 1).on_click(cx.listener(|this, _, _, cx| this.set_pane(1, cx))))
             .child(button("pl-device", device, 24., 48., if s.device.is_empty() { 0xFFFFFFB3 } else { c.accent << 8 | 0xFF }).on_click(cx.listener(|this, _, _, cx| this.open_sheet(crate::ui::sheet::Sheet::Devices, cx))))
             .child(pane_button("pl-queue", "queue", pane == 2).on_click(cx.listener(|this, _, _, cx| this.set_pane(2, cx)))));
-    seek_area(div(), cx).w_full().h(size.height).flex_none().relative().overflow_hidden().flex().justify_center().bg(rgb(arts.main)).text_color(rgb(WHITE))
+    div().w_full().h(size.height).flex_none().relative().overflow_hidden().flex().justify_center().bg(rgb(arts.main)).text_color(rgb(WHITE))
         .child(flow(arts.flow, root.flow, size))
         .child(div().absolute().inset_0().bg(rgba(0x0000001F)))
         .child(body)

@@ -20,6 +20,8 @@ pub struct Nav {
     /// Glass のプレーヤーの面（0 ジャケット・1 歌詞・2 キュー）
     pub pane: u8,
     pub typing: bool,
+    /// 歌詞の全画面（Classic）
+    pub lyrics: bool,
 }
 
 impl Nav {
@@ -36,9 +38,14 @@ impl Nav {
         self.typing = false;
     }
     /// 全画面プレーヤーを、ジャケットの面で開く
-    pub fn open_player(&mut self) { self.player_open = true; self.pane = 0; }
-    /// Classic には「見つける」が無いので、開いていたらホームへ
-    pub fn leave_browse(&mut self) { if self.tab == Tab::Browse { self.select(Tab::Home); } }
+    pub fn open_player(&mut self) { self.player_open = true; self.pane = 0; self.lyrics = false; }
+    /// タブを替え、そこに積んだページも空にする
+    pub fn select_root(&mut self, tab: Tab) { self.tab = tab; self.select(tab); }
+    /// Classic には「見つける」が無いので、開いていたらホームへ。積んだページも忘れる
+    pub fn leave_browse(&mut self) {
+        self.stacks[Tab::Browse.i()].clear();
+        if self.tab == Tab::Browse { self.select(Tab::Home); }
+    }
     /// 戻れたら true
     pub fn back(&mut self) -> bool {
         if self.player_open && self.pane != 0 { self.pane = 0; return true; }
@@ -78,6 +85,41 @@ mod tests {
         n.leave_browse();
         assert_eq!(n.tab, Tab::Library, "ほかのタブはそのまま");
         assert!(!Tab::all(false).contains(&Tab::Browse) && Tab::all(true).contains(&Tab::Browse));
+    }
+
+    #[test]
+    fn leaving_glass_forgets_browse_pages() {
+        let mut n = Nav::default();
+        n.select(Tab::Browse);
+        n.open("app:settings");
+        n.leave_browse();
+        n.select(Tab::Browse);
+        assert_eq!(n.top(), None);
+        n.open("a");
+        n.select(Tab::Home);
+        n.leave_browse();
+        n.select(Tab::Browse);
+        assert_eq!(n.top(), None, "ほかのタブにいるときも空にする");
+    }
+
+    #[test]
+    fn select_root_forgets_pages_from_another_tab() {
+        let mut n = Nav::default();
+        n.select(Tab::Library);
+        n.open("album");
+        n.select(Tab::Home);
+        n.select_root(Tab::Library);
+        assert_eq!((n.tab, n.top()), (Tab::Library, None));
+    }
+
+    #[test]
+    fn player_opens_without_lyrics() {
+        let mut n = Nav::default();
+        n.open_player();
+        n.lyrics = true;
+        n.open("app:settings");
+        n.open_player();
+        assert!(!n.lyrics);
     }
 
     #[test]

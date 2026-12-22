@@ -27,7 +27,7 @@ pub fn card(root: &Root, s: &PlayerState, cx: &mut Context<Root>) -> Option<AnyE
     Some(div().id("lyrics-card").w_full().rounded(px(10.)).p_4().cursor_pointer().bg(rgb(lyrics_bg(Some(l), root.art_of(&s.image))))
         .on_click(cx.listener(|this, _, _, cx| {
             if this.colors.glass { this.set_pane(1, cx); return; }
-            this.lyrics_open = true; this.lyrics_shown.set(None); cx.notify();
+            this.nav.lyrics = true; this.lyrics_shown.set(None); cx.notify();
         }))
         .child(div().pb_3().text_size(px(16.)).font_weight(FontWeight::BOLD).text_color(rgb(0xFFFFFF)).child(tr("歌詞", "Lyrics")))
         .children(lines).into_any_element())
@@ -50,7 +50,7 @@ pub fn full(root: &Root, s: &PlayerState, cx: &mut Context<Root>) -> AnyElement 
     div().absolute().inset_0().occlude().flex().flex_col().bg(rgb(lyrics_bg(l, root.art_of(&s.image))))
         .child(div().flex().items_center().p_2()
             .child(div().id("lyrics-close").size(px(40.)).flex().items_center().justify_center().cursor_pointer()
-                .on_click(cx.listener(|this, _, _, cx| { this.lyrics_open = false; cx.notify(); }))
+                .on_click(cx.listener(|this, _, _, cx| { this.nav.lyrics = false; cx.notify(); }))
                 .child(icon("down").size(px(26.)).text_color(rgb(0xFFFFFF))))
             .child(div().flex_1().min_w_0().flex().flex_col().items_center()
                 .child(div().text_size(px(14.)).font_weight(FontWeight::BOLD).text_color(rgb(0xFFFFFF)).truncate().child(s.title.clone()))

@@ -18,7 +18,7 @@ pub fn mini_player(root: &Root, cx: &mut Context<Root>) -> impl IntoElement {
     let btn = |id: &'static str, name: &'static str, size: f32, color: u32| div().id(id).size(px(40.)).flex().items_center().justify_center().rounded_full().cursor_pointer().child(icon(name).size(px(size)).text_color(rgb(color)));
     div().px_2().pb_2().child(
         div().id("mini").relative().h(px(56.)).rounded(px(6.)).overflow_hidden().bg(rgb(c.surface)).flex().items_center().gap_2().px_2().cursor_pointer()
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| { if this.state.as_ref().is_some_and(|s| s.has) { this.nav.open_player(); cx.notify(); } }))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_player(cx)))
             .child(cover(&image, 40., false, c))
             .child(div().flex_1().min_w_0().flex().flex_col()
                 .child(div().text_size(px(14.)).font_weight(FontWeight::BOLD).truncate().child(title))
