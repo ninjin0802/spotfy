@@ -223,41 +223,6 @@ const tests = {
     main.volume = 0.001; main.muted = false;
     assert.equal(p.real(main), 0.001);
   },
-  // 広告（直接読む音声ファイル）は、次の曲と重なっているあいだ実際の音量を 0 のままにする。鳴らし始めたあとで戻すと、広告が壊れて再生が止まることがある
-  async ad_over_a_song_stays_at_zero() {
-    const p = page();
-    const e2 = p.audio(), main = p.audio();
-    e2.src = 'blob:b'; await e2.play();
-    main.src = 'https://ads.example/a.mp3'; main.volume = 0.001;
-    await main.play(); main.volume = 0.001;
-    assert.equal(p.real(main), 0);
-    assert.equal(main.volume, 0.001, 'ページには入れた値を見せる');
-    main.src = 'blob:c'; main.volume = 0.5;
-    assert.equal(p.real(main), 0.5, '曲に替わったら戻す');
-    main.src = 'https://ads.example/b.mp3'; e2.pause(); main.volume = 0.001;
-    assert.equal(p.real(main), 0.001, '重なっていない広告は今までどおり');
-  },
-  // 次の曲と重なった広告が、鳴り始めた直後に長さ 0 で「終わる」ことがある。Web Player がその ended を取りこぼすと、広告のまま固まる
-  async broken_ad_end_is_told_again() {
-    const p = page();
-    const a = p.audio(); let told = 0;
-    a.addEventListener('ended', () => { told++; if (told === 2) { a.ended = false; a.duration = NaN; } });
-    await a.play();
-    a.paused = true; a.ended = true; a.duration = 0;
-    a.dispatchEvent({ type: 'ended' });
-    await new Promise((r) => setTimeout(r, 1300));
-    assert.equal(told, 2, 'もう一度知らせ、先へ進んだらやめる');
-  },
-  async normal_end_is_told_once() {
-    const p = page();
-    const a = p.audio(); let told = 0;
-    a.addEventListener('ended', () => { told++; });
-    await a.play();
-    a.paused = true; a.ended = true;
-    a.dispatchEvent({ type: 'ended' });
-    await new Promise((r) => setTimeout(r, 700));
-    assert.equal(told, 1);
-  },
   // 1 つだけで鳴らすときは、今までどおり初めから音を出す
   async lone_play_is_not_quiet() {
     const p = page();

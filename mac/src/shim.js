@@ -14,27 +14,10 @@
   var proto = window.HTMLMediaElement && window.HTMLMediaElement.prototype;
   var vol = proto && Object.getOwnPropertyDescriptor(proto, 'volume');
   var asked = new WeakMap(), quiet = new WeakMap(), els = [], gain = 1;
-  // 次の曲と重なった広告は、鳴り始めた直後に長さ 0 で「終わる」ことがある。Web Player は読み込み中だとその ended を取りこぼし、
-  // 広告のまま固まる（一時停止と再生でも戻らない）。終わったまま動かなければ、もう一度知らせる
-  var retell = function (el, n) {
-    setTimeout(function () {
-      if (!n || !el.ended || el.duration !== 0) return;
-      send({ type: 'debug', event: 'media.retell', detail: 'left=' + n });
-      el.dispatchEvent(new Event('ended'));
-      retell(el, n - 1);
-    }, 500);
-  };
-  var others = function (el) { return els.some(function (r) { var o = r.deref(); return o && o !== el && !o.paused && !o.muted; }); };
-  // 広告（音声ファイルを直接読む。曲は blob:）は、次の曲と重なっているあいだ、実際の音量を 0 のままにする。
-  // 鳴らし始めたあとで音量を戻すと、WebKit が広告を長さ 0 で終わらせ、そのあとの曲まで動かなくなることがある
-  var adOver = function (el) { var src = el.currentSrc || el.src; return !!src && !/^blob:/.test(src) && others(el); };
   var hold = function (el, v) {
-    if (!asked.has(el)) {
-      els.push(new WeakRef(el));
-      el.addEventListener('ended', function (e) { if (e.isTrusted !== false && el.duration === 0) retell(el, 5); });
-    }
+    if (!asked.has(el)) els.push(new WeakRef(el));
     asked.set(el, v);
-    vol.set.call(el, quiet.has(el) || adOver(el) ? 0 : v * gain);
+    vol.set.call(el, quiet.has(el) ? 0 : v * gain);
   };
   var applyVolume = function () {
     var v = parseFloat(settings.volume);
@@ -55,7 +38,8 @@
     proto.play = function () {
       var el = this;
       if (!asked.has(el)) hold(el, vol.get.call(el));
-      if (!others(el) || !el.paused) return play0.apply(el, arguments);
+      var busy = els.some(function (r) { var o = r.deref(); return o && o !== el && !o.paused && !o.muted; });
+      if (!busy || !el.paused) return play0.apply(el, arguments);
       var turn = {};
       quiet.set(el, turn);
       hold(el, asked.get(el));

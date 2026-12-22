@@ -1225,6 +1225,7 @@
     if (!seam.seekedAt && !seam.slowLogged && Date.now() - seam.startAt > 5000) {
       seam.slowLogged = true;
       pageDebug('seamless.handoff', 'waiting paused=' + el.paused + ' ready=' + el.readyState + ' net=' + el.networkState + ' seeking=' + el.seeking + ' ended=' + el.ended + ' t=' + el.currentTime + '/' + el.duration + ' rate=' + el.playbackRate + ' err=' + (el.error ? el.error.code : 0));
+      if (el.paused && el.readyState >= 3) Promise.resolve(el.play()).catch(function () {});
     }
     // 位置合わせの間も、2 台目の音量がずれないよう付け直す（ずれていたらログに残す）
     if (Math.abs(e2.volume - seam.gain2) > 0.01) { pageDebug('seamless.volume', 'fixed ' + e2.volume.toFixed(2) + ' -> ' + seam.gain2.toFixed(2)); e2.volume = seam.gain2; }
@@ -1274,6 +1275,18 @@
     el.currentTime = e2.currentTime + seam.seekLead;
     seam.seekedAt = Date.now(); seam.seeks++; seam.elLast = -1;
   }
+  // Mac の WebKit では、2 台目と重なった広告が始まってすぐ長さ 0 で終わり、Web Player が先へ進まないことがある（一時停止と再生でも戻らない）。
+  // 終わったまま動かなければ、Web Player が広告の終わりにするのと同じ「次へ」を呼ぶ
+  function seamAdUnstick(el) {
+    var now = Date.now();
+    if (!el.paused || !(el.ended || el.duration === 0)) { seam.adDeadAt = 0; return; }
+    if (!seam.adDeadAt) { seam.adDeadAt = now; return; }
+    if (now - seam.adDeadAt < 1000) return;
+    seam.adDeadAt = now;
+    var lp = seamListPlayer();
+    if (!lp) return;
+    Promise.resolve(lp.next('trackdone')).then(function (r) { pageDebug('seamless.ad', 'unstick ' + String(r)); }, function (e) { pageDebug('seamless.ad', 'unstick failed ' + String(e && (e.message || e))); });
+  }
   // 曲と曲のあいだに広告が入ったら、2 台目で次の曲を鳴らしたまま待つ。やめると、広告のあとで次の曲が 1 台目で頭から鳴り直す
   // （クロスフェードで 10 秒ほど聞いた曲が、広告の数秒後に巻き戻ったように聞こえる）。
   // 広告をブロックしていないときは広告の音と重なるので、2 台目を止めて待つ。広告が終わって次の曲に戻ったら、位置合わせからやり直す
@@ -1282,11 +1295,13 @@
     if (!e2) return seamDrop('lost');
     if (ad) {
       if (!seam.adAt) { seam.adAt = Date.now(); pageDebug('seamless.ad', 'hold phase=' + seam.phase); }
-      if (Date.now() - seam.adAt > SEAM_AD_MAX_MS) return seamDrop('ad-timeout');
+      // 広告を裏で流しているあいだは、2 台目を曲の終わりまで鳴らし続ける（途中でやめると無音になる）
+      if (adBlockingEnabled() ? e2.duration - e2.currentTime < 0.5 : Date.now() - seam.adAt > SEAM_AD_MAX_MS) return seamDrop('ad-timeout');
       seam.phase = 'handoff'; seam.mutedMain = el;
       if (adBlockingEnabled()) {
         e2.volume = seam.gain2;
         if (e2.paused) Promise.resolve(tp.resume()).catch(function () {});
+        seamAdUnstick(el);
       } else if (!e2.paused) Promise.resolve(tp.pause()).catch(function () {});
       return;
     }

@@ -23,6 +23,7 @@ const VOLUME = 0.8;
 //   skipAt: Web Player が次の曲へ進んでからこの ms 後に、利用者が「次へ」を押す
 //   adBefore: { index, secs }：Web Player が index の曲へ進む前に、この長さの広告を流す（並びには出てこない。曲の終わりに差し込まれる）
 //   unmuteAfterAd: true なら、広告のあとで次の曲を読み込むとき、Web Player が 1 台目の消音を外す
+//   adDies: true なら、広告が始まってすぐ長さ 0 で終わったまま、Web Player が先へ進まない（橋が「次へ」を呼ぶまで）
 //   stuckAfterAd: true なら、広告のあとの次の曲が、2 台目を片付けるまで 1 台目で鳴り始めない（playWhenReady と使う）
 //   playWhenReady: true なら、1 台目は鳴らせるようになるまで止まったまま待つ
 //   adPeek: 'skip'・'stuck' なら、広告の前の曲で次を尋ねると、曲ではなく広告が返る。'skip' は「次へ」の行き先が次の曲、'two' はそれも広告で並びの先に次の曲があり、'stuck' は分からない（2 台目で重ねられない）
@@ -150,15 +151,15 @@ function run(opts = {}) {
   let index = 0, paused = W.startPausedMs > 0, trackChangedAt = 0, adFor = -1, adDone = false;
   function loadMain(i, startPaused) {
     index = i; trackChangedAt = now;
-    main.track = tracks[i].uri; main._t = 0; main.duration = NaN; main.readyState = 0; main.paused = true; main.playbackRate = 1;
+    main.track = tracks[i].uri; main.ended = false; main._t = 0; main.duration = NaN; main.readyState = 0; main.paused = true; main.playbackRate = 1;
     elements.add(main);
     if (W.unmuteAfterAd && adDone) later(600, () => { main.muted = false; main.volume = VOLUME; });
     license(mainEme, main);
     later(W.mainLoadMs, () => {
       if (index !== i) return;
-      main.duration = tracks[i].secs; main.readyState = 4;
+      main.duration = tracks[i].secs; main.readyState = W.stuckAfterAd && i === 1 ? 2 : 4;
       // 本物は、鍵が届いて鳴らせるようになってから play() する
-      const go = () => { if (index !== i || main.track !== tracks[i].uri) return; if (!main.keyReady || (W.stuckAfterAd && index === 1 && p2s.some((el) => elements.has(el)))) return later(TICK, go); if (!startPaused && !paused) main.paused = false; };
+      const go = () => { if (index !== i || main.track !== tracks[i].uri) return; if (!main.keyReady || (W.stuckAfterAd && index === 1 && p2s.some((el) => elements.has(el)))) return later(TICK, go); main.readyState = 4; if (!startPaused && !paused) main.paused = false; };
       if (W.playWhenReady) go(); else if (!startPaused && !paused) main.paused = false;
     });
   }
@@ -173,6 +174,7 @@ function run(opts = {}) {
     adFor = i; adDone = true; trackChangedAt = now;
     main.track = 'spotify:ad:' + i; main._t = 0; main.duration = W.adBefore.secs; main.readyState = 4; main.keyReady = true; main.playbackRate = 1;
     main.paused = paused;
+    if (W.adDies) later(10, () => { main.paused = true; main.ended = true; main.duration = 0; });
   }
   loadMain(0, paused);
   if (paused) later(W.startPausedMs, () => { paused = false; main.paused = false; });
@@ -204,7 +206,7 @@ function run(opts = {}) {
       skipToNext: () => { if (adFor >= 0) return Promise.reject(new Error('Restricted')); advanceTrack(index + 1); return Promise.resolve(); },
       resume() { paused = false; main.paused = false; }, pause() { paused = true; main.paused = true; }, skipToPrevious() {},
     },
-    PlayerSDK: { harmony: { _streamer: { _playerPromise: Promise.resolve({ _player: main }), setMediaPlaybackQuality() {}, _listPlayer: { _loadedList: loadedList, _getTrackPlayer: () => Promise.resolve(mainTp), _preloadUpcomingTrack() {} } } } },
+    PlayerSDK: { harmony: { _streamer: { _playerPromise: Promise.resolve({ _player: main }), setMediaPlaybackQuality() {}, _listPlayer: { next: () => { if (adFor >= 0) advanceTrack(adFor); return Promise.resolve('success'); }, _loadedList: loadedList, _getTrackPlayer: () => Promise.resolve(mainTp), _preloadUpcomingTrack() {} } } } },
     AdManagers: { audio: { enabled: true, disable() {}, enable() {}, inStreamApi: { disable() {}, enable() {} } } },
     AuthorizationAPI: { getState: () => ({}) },
     LibraryAPI: { contains: () => Promise.resolve([false]) },
@@ -487,6 +489,13 @@ await test('クロスフェード：早送りしない短い曲を、終わる�
   await s.until(() => s.index === 1 && s.main._t > 7.2, 120);
   const x = s.samples[s.samples.length - 1];
   assert(x.total >= VOLUME * 0.8, `残り 0.8 秒で大きさが ${x.total.toFixed(2)}`);
+});
+// Mac で、2 台目と重なった広告が壊れて止まり、60 秒で 2 台目もやめて無音になった
+await test('重なった広告が始まってすぐ壊れて止まっても、先へ進めて、次の曲を無音なしで続ける', async () => {
+  const s = run({ xf: 9, secs: 90, adBefore: { index: 1, secs: 30 }, adPeek: 'two', playWhenReady: true, adDies: true });
+  await s.until(() => s.index === 1 && !s.onAd && s.main._t > 25, 200);
+  assertJoined(s, 1); assertNoGap(s); assertContinuous(s);
+  assert(s.samples.filter((x) => x.ad).length * TICK < 5000, '壊れた広告のまま長く待った');
 });
 // Mac で、広告のあと 1 台目が鳴り始めず、20 秒で 2 台目を片付けて無音になった
 await test('広告のあとで 1 台目が鳴り始めなくても、2 台目で次の曲を最後まで鳴らし、その次の曲へ進む', async () => {
