@@ -24,7 +24,9 @@ const VOLUME = 0.8;
 //   adBefore: { index, secs }：Web Player が index の曲へ進む前に、この長さの広告を流す（並びには出てこない。曲の終わりに差し込まれる）
 //   unmuteAfterAd: true なら、広告のあとで次の曲を読み込むとき、Web Player が 1 台目の消音を外す
 //   adDies: true なら、広告が始まってすぐ長さ 0 で終わったまま、Web Player が先へ進まない（橋が「次へ」を呼ぶまで）
-//   stuckAfterAd: true なら、広告のあとの次の曲が、2 台目を片付けるまで 1 台目で鳴り始めない（playWhenReady と使う）
+//   adEvery: true なら、どの曲の前にも広告を流す（adDies は最初の 1 回だけ）。adLoadMs: 広告が鳴り始めるまで（前の曲が終わったままに見える）
+//   noSkip: true なら、「次へ」ボタンの操作が断られる（無料プランの回数切れ）
+//   stuckAfterAd: true なら、広告のあとの次の曲が、1 台目でずっと鳴り始めない（playWhenReady と使う）
 //   playWhenReady: true なら、1 台目は鳴らせるようになるまで止まったまま待つ
 //   adPeek: 'skip'・'stuck' なら、広告の前の曲で次を尋ねると、曲ではなく広告が返る。'skip' は「次へ」の行き先が次の曲、'two' はそれも広告で並びの先に次の曲があり、'stuck' は分からない（2 台目で重ねられない）
 //   adblock: false なら、設定の「広告の処理」をオフにする
@@ -159,22 +161,24 @@ function run(opts = {}) {
       if (index !== i) return;
       main.duration = tracks[i].secs; main.readyState = W.stuckAfterAd && i === 1 ? 2 : 4;
       // 本物は、鍵が届いて鳴らせるようになってから play() する
-      const go = () => { if (index !== i || main.track !== tracks[i].uri) return; if (!main.keyReady || (W.stuckAfterAd && index === 1 && p2s.some((el) => elements.has(el)))) return later(TICK, go); main.readyState = 4; if (!startPaused && !paused) main.paused = false; };
+      const go = () => { if (index !== i || main.track !== tracks[i].uri) return; if (!main.keyReady || (W.stuckAfterAd && index === 1)) return later(TICK, go); main.readyState = 4; if (!startPaused && !paused) main.paused = false; };
       if (W.playWhenReady) go(); else if (!startPaused && !paused) main.paused = false;
     });
   }
   function advanceTrack(i) {
     main.emit('emptied');
-    if (W.adBefore && W.adBefore.index === i && !adDone) return loadAd(i);
+    if (W.adBefore && (W.adBefore.index === i || W.adEvery) && !adDone) return loadAd(i);
     adFor = -1;
     loadMain(i, false);
+    if (W.adEvery) adDone = false;
   }
   // 広告は鍵が要らず、読み込むとすぐ鳴る。Web Player は広告のあいだ index を前の曲のままにして、次の曲を並びに出し続ける
   function loadAd(i) {
     adFor = i; adDone = true; trackChangedAt = now;
     main.track = 'spotify:ad:' + i; main._t = 0; main.duration = W.adBefore.secs; main.readyState = 4; main.keyReady = true; main.playbackRate = 1;
     main.paused = paused;
-    if (W.adDies) later(10, () => { main.paused = true; main.ended = true; main.duration = 0; });
+    if (W.adDies && !(W.adEvery && i > 1)) later(10, () => { main.paused = true; main.ended = true; main.duration = 0; });
+    else if (W.adLoadMs) { main.paused = true; main.ended = true; later(W.adLoadMs, () => { if (adFor === i) { main.ended = false; main.paused = paused; } }); }
   }
   loadMain(0, paused);
   if (paused) later(W.startPausedMs, () => { paused = false; main.paused = false; });
@@ -203,10 +207,10 @@ function run(opts = {}) {
       getEvents: () => ({ addListener() {} }),
       seekTo: (ms) => { main.currentTime = ms / 1000; return Promise.resolve(); },
       // 無料プランでは広告を飛ばせない
-      skipToNext: () => { if (adFor >= 0) return Promise.reject(new Error('Restricted')); advanceTrack(index + 1); return Promise.resolve(); },
+      skipToNext: () => { if (adFor >= 0 || W.noSkip) return Promise.reject(new Error('Restricted')); advanceTrack(index + 1); return Promise.resolve(); },
       resume() { paused = false; main.paused = false; }, pause() { paused = true; main.paused = true; }, skipToPrevious() {},
     },
-    PlayerSDK: { harmony: { _streamer: { _playerPromise: Promise.resolve({ _player: main }), setMediaPlaybackQuality() {}, _listPlayer: { next: () => { if (adFor >= 0) advanceTrack(adFor); return Promise.resolve('success'); }, _loadedList: loadedList, _getTrackPlayer: () => Promise.resolve(mainTp), _preloadUpcomingTrack() {} } } } },
+    PlayerSDK: { harmony: { _streamer: { _playerPromise: Promise.resolve({ _player: main }), setMediaPlaybackQuality() {}, _listPlayer: { next: () => { advanceTrack(adFor >= 0 ? adFor : index + 1); return Promise.resolve('success'); }, _loadedList: loadedList, _getTrackPlayer: () => Promise.resolve(mainTp), _preloadUpcomingTrack() {} } } } },
     AdManagers: { audio: { enabled: true, disable() {}, enable() {}, inStreamApi: { disable() {}, enable() {} } } },
     AuthorizationAPI: { getState: () => ({}) },
     LibraryAPI: { contains: () => Promise.resolve([false]) },
@@ -506,6 +510,23 @@ await test('広告のあとで 1 台目が鳴り始めなくても、2 台目で
   assert(quiet < 1000, `次の曲とその次の曲のあいだまでに ${quiet}ms 無音になった`);
   const p2 = s.p2s[0];
   assert(s.samples.slice(from, to).filter((x) => [...x.levels.keys()].includes(p2)).pop().pos > 58, '2 台目を曲の終わりまで鳴らしていない');
+});
+for (const [name, o] of [['曲の残りが短くても', { secsList: [60, 26, 60, 60] }], ['曲送りを断られても', { secs: 60, noSkip: true }]]) await test(`広告のあとで 1 台目が鳴り始めないとき、${name}、2 台目で終わりまで鳴らして次の曲へ進む`, async () => {
+  const s = run({ xf: 9, adBefore: { index: 1, secs: 30 }, adPeek: 'two', playWhenReady: true, stuckAfterAd: true, ...o });
+  await s.until(() => s.index === 2 && s.main._t > 8, 200);
+  const from = s.samples.findIndex((x) => x.track === 'spotify:track:B'), to = s.samples.findIndex((x) => x.track === 'spotify:track:C');
+  const quiet = s.samples.slice(from, to).filter((x) => !x.total).length * TICK;
+  assert(quiet < 1000, `${quiet}ms 無音になった`);
+});
+await test('壊れた広告を先へ進めたあと、次のつなぎ目の広告を（読み込み中に）飛ばさない', async () => {
+  const s = run({ xf: 9, secs: 60, adBefore: { index: 1, secs: 30 }, adEvery: true, adDies: true, adLoadMs: 600, playWhenReady: true });
+  await s.until(() => s.index === 2 && !s.onAd && s.main._t > 25, 300);
+  const n = events(s, 'seamless.ad').filter((l) => /unstick/.test(l.detail)).length;
+  assert(n === 1, `「次へ」を ${n} 回呼んだ（1 回のはず）`);
+});
+await test('広告をブロックしていないときも、壊れた広告を先へ進める', async () => {
+  const s = run({ xf: 9, secs: 60, adBefore: { index: 1, secs: 30 }, adDies: true, adblock: false, playWhenReady: true });
+  await s.until(() => s.index === 1 && !s.onAd && s.main._t > 25, 100);
 });
 // 読み込みにかかる時間によって、見張り（0.1 秒ごと）が来る前に鳴り始めるので、ずらして確かめる
 for (const mainLoadMs of [700, 730, 760, 790]) await test(`クロスフェード：広告と重ねられなくても、前の曲はフェードアウト、次の曲はフェードインする（読み込み ${mainLoadMs}ms）`, async () => {

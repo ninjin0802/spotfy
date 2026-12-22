@@ -1229,16 +1229,17 @@
     }
     // 位置合わせの間も、2 台目の音量がずれないよう付け直す（ずれていたらログに残す）
     if (Math.abs(e2.volume - seam.gain2) > 0.01) { pageDebug('seamless.volume', 'fixed ' + e2.volume.toFixed(2) + ' -> ' + seam.gain2.toFixed(2)); e2.volume = seam.gain2; }
+    // 1 台目が鳴り始めないまま 2 台目を片付けると無音になる。曲の終わりまで 2 台目で鳴らし、次の曲へ進める
+    // （「次へ」ボタンの操作は回数制限で断られることがあるので、Web Player が曲の終わりにするのと同じ呼び方をする）
+    var ready = !el.paused && el.readyState >= 3 && !el.seeking;
+    if (!ready && !seam.seekedAt && e2.duration - e2.currentTime < 0.5) {
+      pageDebug('seamless.handoff', 'main-dead');
+      seamFail('main-dead');
+      return void seamNext('main-dead');
+    }
     // 2 台目が止まったら（読み込みが追いつかないなど）、無音にならないようすぐ 1 台目の音を戻す
     if (seamE2Stalled(e2, SEAM_STALL_HANDOFF_MS)) { pageDebug('seamless.handoff', 'stalled'); return seamDrop(); }
-    var ready = !el.paused && el.readyState >= 3 && !el.seeking;
     if (Date.now() - seam.startAt > SEAM_HANDOFF_MAX_MS && !seam.seekedAt) {
-      // 1 台目が鳴り始めないまま 2 台目を片付けると無音になる。曲の終わりまで 2 台目で鳴らし、次の曲へ進める
-      if (!ready && e2.duration - e2.currentTime < 0.5) {
-        pageDebug('seamless.handoff', 'main-dead');
-        seamFail('main-dead');
-        return void Promise.resolve(service('PlayerAPI').skipToNext()).catch(function () {});
-      }
       if (ready) seam.startAt = Date.now();
     } else if (Date.now() - seam.startAt > SEAM_HANDOFF_MAX_MS) {
       pageDebug('seamless.handoff', 'timeout off=' + Math.round((el.currentTime - e2.currentTime) * 1000) + 'ms');
@@ -1283,9 +1284,13 @@
     if (!seam.adDeadAt) { seam.adDeadAt = now; return; }
     if (now - seam.adDeadAt < 1000) return;
     seam.adDeadAt = now;
+    seamNext('unstick');
+  }
+  // Web Player が曲・広告の終わりにするのと同じやり方で、次へ進める
+  function seamNext(why) {
     var lp = seamListPlayer();
     if (!lp) return;
-    Promise.resolve(lp.next('trackdone')).then(function (r) { pageDebug('seamless.ad', 'unstick ' + String(r)); }, function (e) { pageDebug('seamless.ad', 'unstick failed ' + String(e && (e.message || e))); });
+    Promise.resolve(lp.next('trackdone')).then(function (r) { pageDebug('seamless.ad', why + ' ' + String(r)); }, function (e) { pageDebug('seamless.ad', why + ' failed ' + String(e && (e.message || e))); });
   }
   // 曲と曲のあいだに広告が入ったら、2 台目で次の曲を鳴らしたまま待つ。やめると、広告のあとで次の曲が 1 台目で頭から鳴り直す
   // （クロスフェードで 10 秒ほど聞いた曲が、広告の数秒後に巻き戻ったように聞こえる）。
@@ -1294,14 +1299,14 @@
     var tp = seam.tp, e2 = tp && tp._player;
     if (!e2) return seamDrop('lost');
     if (ad) {
-      if (!seam.adAt) { seam.adAt = Date.now(); pageDebug('seamless.ad', 'hold phase=' + seam.phase); }
+      if (!seam.adAt) { seam.adDeadAt = 0; seam.adAt = Date.now(); pageDebug('seamless.ad', 'hold phase=' + seam.phase); }
       // 広告を裏で流しているあいだは、2 台目を曲の終わりまで鳴らし続ける（途中でやめると無音になる）
       if (adBlockingEnabled() ? e2.duration - e2.currentTime < 0.5 : Date.now() - seam.adAt > SEAM_AD_MAX_MS) return seamDrop('ad-timeout');
       seam.phase = 'handoff'; seam.mutedMain = el;
+      seamAdUnstick(el);
       if (adBlockingEnabled()) {
         e2.volume = seam.gain2;
         if (e2.paused) Promise.resolve(tp.resume()).catch(function () {});
-        seamAdUnstick(el);
       } else if (!e2.paused) Promise.resolve(tp.pause()).catch(function () {});
       return;
     }
