@@ -17,7 +17,7 @@ const SEEK: f64 = 5_000.0;
 pub fn keys() -> Vec<KeyBinding> {
     // 修飾キーの無いキーと、文字を打てるキーは、入力欄の外でだけ効かせる
     let outside = Some("!TextInput");
-    vec![
+    let mut all = vec![
         KeyBinding::new("cmd-q", Quit, None),
         KeyBinding::new("cmd-h", HideApp, None),
         KeyBinding::new("alt-cmd-h", HideOthers, None),
@@ -29,7 +29,6 @@ pub fn keys() -> Vec<KeyBinding> {
         KeyBinding::new("cmd-v", Paste, None),
         KeyBinding::new("cmd-a", SelectAll, None),
         KeyBinding::new("space", TogglePlay, outside),
-        // 入力欄の中の ⌘←→ と ⇧←→ は、入力欄の割り当て（行の端へ・選ぶ）が先に効く
         KeyBinding::new("cmd-right", Next, None),
         KeyBinding::new("cmd-left", Prev, None),
         KeyBinding::new("shift-right", Forward, None),
@@ -51,7 +50,10 @@ pub fn keys() -> Vec<KeyBinding> {
         KeyBinding::new("cmd-w", CloseWindow, None),
         KeyBinding::new("cmd-m", Minimize, None),
         KeyBinding::new("ctrl-cmd-f", FullScreen, None),
-    ]
+    ];
+    // 条件の無い割り当てとは、あとに置いたほうが勝つ。入力欄の中では ⌘←→（行の端へ）と ⇧←→（選ぶ）を先に効かせる
+    all.extend(crate::ui::input::keys());
+    all
 }
 
 pub fn menus() -> Vec<Menu> {
@@ -120,7 +122,8 @@ pub fn on_app(cx: &mut App) {
 
 /// 窓の中で効くもの。ログインのページを出しているあいだ（!ready）は窓の操作だけにし、ページの入力欄のキーを取らない
 pub fn on_keys(d: Div, ready: bool, glass: bool, cx: &mut Context<Root>) -> Div {
-    let d = d
+    // 名前が 1 つも無いと、「!TextInput」の条件が成り立たない
+    let d = d.key_context("Root")
         .on_action(cx.listener(|this, _: &CloseWindow, _, cx| this.close(cx)))
         .on_action(|_: &Minimize, window, _| window.minimize_window())
         .on_action(|_: &FullScreen, window, _| window.toggle_fullscreen());
@@ -154,11 +157,34 @@ mod tests {
     #[test]
     fn keys_are_valid_and_unique() {
         // KeyBinding::new は、読めない書き方なら落ちる
-        let mut seen: Vec<String> = keys().iter().map(|k| format!("{:?} {}", k.keystrokes()[0].modifiers(), k.keystrokes()[0].key())).collect();
+        let mut seen: Vec<String> = keys().iter().map(|k| format!("{:?} {} {}", k.keystrokes()[0].modifiers(), k.keystrokes()[0].key(), k.predicate().is_some_and(|p| p.to_string() == "TextInput"))).collect();
         let n = seen.len();
         seen.sort();
         seen.dedup();
         assert_eq!(seen.len(), n, "同じキーを 2 つに割り当てない");
+    }
+
+    /// 入力欄の中（typing）か外で、そのキーがどの操作になるか
+    fn action(key: &'static str, typing: bool) -> Option<&'static str> {
+        let map = gpui::Keymap::new(keys());
+        let ctx: Vec<_> = ["Root", "TextInput"][..if typing { 2 } else { 1 }].iter().map(|c| gpui::KeyContext::parse(c).unwrap()).collect();
+        let (found, _) = map.bindings_for_input(&[gpui::Keystroke::parse(key).unwrap()], &ctx);
+        found.first().map(|b| b.action().name())
+    }
+
+    #[test]
+    fn typing_keeps_editing_keys() {
+        for (key, inside, outside) in [
+            ("cmd-right", Some("text_input::End"), Some("spotfy::Next")),
+            ("cmd-left", Some("text_input::Home"), Some("spotfy::Prev")),
+            ("shift-right", Some("text_input::SelectRight"), Some("spotfy::Forward")),
+            ("shift-left", Some("text_input::SelectLeft"), Some("spotfy::Rewind")),
+            ("space", None, Some("spotfy::TogglePlay")),
+            ("alt-shift-b", None, Some("spotfy::Like")),
+            ("cmd-k", Some("spotfy::Find"), Some("spotfy::Find")),
+        ] {
+            assert_eq!((action(key, true), action(key, false)), (inside, outside), "{key}");
+        }
     }
 
     // メニューのキーは入力欄より先に効くことがあるので、文字を打つキーをメニューに出さない

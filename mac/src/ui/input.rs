@@ -16,9 +16,9 @@ actions!(text_input, [Backspace, Delete, Left, Right, SelectLeft, SelectRight, H
 /// 中身が変わった
 pub struct Changed;
 
-pub fn bind_keys(cx: &mut App) {
+pub fn keys() -> Vec<KeyBinding> {
     let c = Some("TextInput");
-    cx.bind_keys([
+    vec![
         KeyBinding::new("backspace", Backspace, c),
         KeyBinding::new("delete", Delete, c),
         KeyBinding::new("left", Left, c),
@@ -30,7 +30,7 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("end", End, c),
         KeyBinding::new("cmd-right", End, c),
         KeyBinding::new("ctrl-cmd-space", ShowCharacterPalette, c),
-    ]);
+    ]
 }
 
 pub struct TextInput {

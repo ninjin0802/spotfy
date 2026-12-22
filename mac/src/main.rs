@@ -386,7 +386,6 @@ fn main() {
         let store = Store::open(&data_dir());
         keys::on_app(cx);
         i18n::set_lang(&store.get("lang", ""));
-        ui::input::bind_keys(cx);
         cx.bind_keys(keys::keys());
         cx.set_menus(keys::menus());
         let bounds = Bounds::centered(None, size(px(1100.), px(720.)), cx);
