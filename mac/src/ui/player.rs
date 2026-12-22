@@ -37,6 +37,7 @@ pub fn player(root: &Root, size: gpui::Size<Pixels>, cx: &mut Context<Root>) -> 
     let shown = root.seek.shown_ms(s);
     let dur = s.dur.max(0.0) as u64;
     let f = if dur > 0 { (shown as f32 / dur as f32).clamp(0.0, 1.0) } else { 0.0 };
+    let side = (f32::from(h) - 345.).clamp(140., 480.);
     let icon_btn = |id: &'static str, name: &'static str, size: f32, color: u32| div().id(id).size(px(size + 16.)).flex().items_center().justify_center().rounded_full().cursor_pointer().child(icon(name).size(px(size)).text_color(rgb(color)));
     let main = if c.glass { crate::ui::glass_player::main(root, s, size, cx) } else { seek_area(div(), cx).w_full().h(h).flex_none().flex().flex_col().items_center().px(px(24.)).pt_3().pb_4()
         .bg(linear_gradient(180., linear_color_stop(rgb(root.art_of(&s.image)), 0.), linear_color_stop(rgb(c.bg), 0.85)))
@@ -49,7 +50,7 @@ pub fn player(root: &Root, size: gpui::Size<Pixels>, cx: &mut Context<Root>) -> 
             .child(icon_btn("pl-more", "more", 24., c.fg).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.player_menu(cx)))))
         // ジャケット：窓の高さに合わせて最大 480（正方形のまま縮める）
         .child(div().flex_1().min_h_0().w_full().flex().items_center().justify_center().py_4()
-            .child(div().size(px((f32::from(h) - 345.).clamp(140., 480.))).rounded(px(8.)).overflow_hidden().child(cover(&s.image, 480., false, c))))
+            .child(div().size(px(side)).rounded(px(8.)).overflow_hidden().child(cover(&s.image, side, false, c))))
         .child(div().w_full().max_w(px(560.)).flex().flex_col().gap_2()
             // 曲名・アーティスト・お気に入り
             .child(div().flex().items_center().gap_3()
