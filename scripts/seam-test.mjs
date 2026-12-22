@@ -26,6 +26,7 @@ const VOLUME = 0.8;
 //   setupMs: 2 台目の再生器を組み立てる処理（再生要素・MediaSource を作って鍵の仕組みに付ける）の重さ。終わるとすぐ鍵の要求を作る
 //   genMs: 鍵の要求を作る処理の重さ（端末が忙しいと 0.4 秒を超える）
 //   p2StartMs: 2 台目が、鳴らし始めてからこの長さ音を出さない（端末が忙しいと鳴り始めが遅れる）。配列なら、つなぎ目ごとに順番に使う
+//   refuseSound: ほかの要素が鳴っているあいだ、音ありで鳴らし始めるのを断る（Mac の WebKit）
 //   jank: { at, ms }：始めから at ms たった所で、ページがこの長さ固まる（見張りが動かない。音は別に進む）
 function run(opts = {}) {
   const W = Object.assign({ xf: 10, secs: 40, startPausedMs: 1000, seekMs: 150, postSeekStallMs: 200, unmuteSlowMs: 500, mainLoadMs: 300 }, opts);
@@ -129,6 +130,9 @@ function run(opts = {}) {
     seek(t) { if (this._player) this._player._t = t; return Promise.resolve(); }
     resume() {
       const el = this._player;
+      if (el && W.refuseSound && el._volume > 0 && !el._muted && [...elements].some((x) => x !== el && !x.paused && x._volume > 0 && !x._muted)) {
+        return Promise.reject(Object.assign(new Error('The request is not allowed by the user agent'), { name: 'NotAllowedError' }));
+      }
       if (el) { el.paused = false; const ms = Array.isArray(W.p2StartMs) ? W.p2StartMs[p2s.indexOf(el)] : W.p2StartMs; if (ms) el.stallUntil = Math.max(el.stallUntil, now + ms); }
       return Promise.resolve();
     }
@@ -387,6 +391,21 @@ await test('つなぎ目の途中で「次へ」を押したら、その曲は�
   await s.until(() => s.index === 2 && s.main._t > 3, 120);
   const c = s.samples.filter((x) => x.track === 'spotify:track:C');
   assert(c.length && c[0].pos < 0.5, `「次へ」で進んだ曲が ${c.length ? c[0].pos.toFixed(2) : '?'} 秒から鳴った`);
+});
+
+// Mac の WebKit は、ほかの要素が鳴っているあいだ、音ありの play() を断る。音を出し始めても遅れない
+await test('ギャップレス：音ありの play() を断る再生要素でも、途切れずにつなぐ', async () => {
+  const s = run({ xf: 0, refuseSound: true, unmuteSlowMs: 0 });
+  await s.until(() => s.index === 2 && s.main._t > 20, 120);
+  assert(!events(s, 'seamless.abort').length, `2 台目をやめた：${events(s, 'seamless.abort').map((l) => l.detail).join(' / ')}`);
+  assertJoined(s, 2); assertNoGap(s); assertContinuous(s); assertNoClick(s);
+});
+
+await test('クロスフェード：音ありの play() を断る再生要素でも、途切れずにつなぐ', async () => {
+  const s = run({ refuseSound: true, unmuteSlowMs: 0 });
+  await s.until(() => s.index === 2 && s.main._t > 20, 120);
+  assert(!events(s, 'seamless.abort').length, `2 台目をやめた：${events(s, 'seamless.abort').map((l) => l.detail).join(' / ')}`);
+  assertJoined(s, 2); assertNoGap(s); assertContinuous(s); assertNoClick(s);
 });
 
 // 曲 A は始めから 40.98 秒で終わる。その最後の 60ms（2 台目を鳴らし始める合図）を、ページが固まって逃す

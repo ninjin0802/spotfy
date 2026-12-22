@@ -1170,6 +1170,19 @@
     };
     el.addEventListener('emptied', onEmptied);
   }
+  // 2 台目を鳴らす。Mac の WebKit は、ほかの要素が鳴っているあいだ、音ありの play() を断る。断られたら音量 0 で始めて、鳴り始めてから戻す
+  // （いつも音量 0 で始めると、Android では音を出した瞬間に 0.5 秒ほど遅れる）
+  function seamResume(tp) {
+    return Promise.resolve(tp.resume()).catch(function (e) {
+      var e2 = tp._player;
+      if (!e || e.name !== 'NotAllowedError' || !e2 || seam.tp !== tp) throw e;
+      e2.volume = 0;
+      return Promise.resolve(tp.resume()).then(function () {
+        pageDebug('seamless.quiet-start', '');
+        if (seam.tp === tp && !seam.lead) e2.volume = seam.gain2;
+      });
+    });
+  }
   // late：鳴らし始める合図を逃して、Web Player がもう次の曲へ進んでいる
   function seamStart(el, rest, late) {
     var e2 = seamE2();
@@ -1181,7 +1194,7 @@
     seam.main = el;
     e2.volume = seam.lead ? 0 : seam.gain2;
     e2.muted = false;
-    Promise.resolve(seam.tp.resume()).catch(function (e) { seamDrop('play ' + (e && e.message)); seam.phase = 'failed'; });
+    seamResume(seam.tp).catch(function (e) { seamDrop('play ' + (e && e.message)); seam.phase = 'failed'; });
     seam.phase = 'playing2'; seam.startAt = Date.now();
     // 前のつなぎ目の値が残っていると、鳴り始める前に「止まった」と見なす（頭で止まってやめたあと、毎曲やめ続ける）
     seam.e2Last = -1;
