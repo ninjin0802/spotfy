@@ -28,6 +28,49 @@
 - 該当しない見出しは書かない。各行は利用者の言葉で短く、原因や仕組みは「くわしく」に回す
 - 「くわしく」より後と、`release.sh` が足すダウンロードの案内は、アプリのお知らせには出ない
 
+## 2.9.2
+
+Android 版と Mac 版の更新です。「Mac 版」と書いていないものは、両方に入っています。
+
+### 🐛 直したこと
+- Mac 版：クロスフェードの途中で広告が続けて入ると、2 本目で固まって再生が止まることがあった（2.9.1 では直りきっていなかった）
+- 広告の前になると 2 曲が重ならず、広告のあいだ無音になることがあった。次が広告でも、その先の曲を設定の秒数だけ重ねて鳴らし続ける
+- クロスフェードで 2 曲を重ねられなかったとき、曲の終わりが下がりきらずに切れ、次の曲の頭が一瞬大きく鳴っていた。終わりは必ずフェードアウト、始まりは必ずフェードインする
+- 広告のあとで、同じ曲がごく短く二重に鳴ることがあった
+- クロスフェードを長くしていると、10 秒より短い曲が終わる前に無音になることがあった
+
+### 🔧 開発まわり
+- 次の曲を先読みできなかった理由を、デバッグログに残す
+- つなぎ目のテストに、次が広告のとき・重なる秒数・フェード・広告のあとの二重の音を足した
+- 更新内容を日本語と英語で書くようにした。アプリは端末の言語のほうを出し、英語が抜けていると CI で止まる
+
+### English
+
+This update covers both Android and Mac. Items not marked "Mac" apply to both.
+
+#### 🐛 Fixed
+- Mac: when several ads played in a row during a crossfade, the second one could freeze and stop playback (2.9.1 did not fully fix this)
+- Songs could fail to overlap around an ad, leaving silence while it played. The song after the ad now overlaps for your crossfade length and keeps playing
+- When two songs could not overlap during a crossfade, the ending was cut off before fading out and the next song started with a loud blip. Endings now always fade out and beginnings always fade in
+- After an ad, the same song could briefly play twice at once
+- With a long crossfade, songs shorter than 10 seconds could go silent before they ended
+
+#### 🔧 Development
+- The debug log now records why the next song could not be preloaded
+- Added transition tests for ads, overlap length, fades, and doubled sound after an ad
+- Update notes are now in Japanese and English. The app shows your device's language, and CI fails if the English part is missing
+
+<details>
+<summary>くわしく</summary>
+
+- WebKit では、次の曲と重なった広告が、始まった直後に長さ 0 で終わったまま、Web Player が先へ進まないことがある。1 秒動かなければ、Web Player が広告の終わりにするのと同じ「次へ」を呼ぶ
+- 広告のあとで元の再生器が動かないときは、2 台目で次の曲を最後まで鳴らす。前は 20 秒で片付けて無音になっていた
+- 曲の終わりの行き先が広告だと「次へ」の行き先を読んでいたが、広告が 2 本続くとそれも広告で、先読みをあきらめていた。Web Player が持つ並びから、広告の先の曲を探して読む
+- 終わりのフェードは、早めに次へ進める分を数えていなかった。始まりは、読み込み中に音量を戻していて、見張りが来るまでの最大 0.1 秒、頭が大きく鳴っていた
+- 広告のあとで次の曲を読み込むとき、1 台目の消音が外れていた。位置を合わせ始めるまで消し直す
+
+</details>
+
 ## 2.9.1
 
 Mac 版だけの更新です。

@@ -51,6 +51,7 @@
 <ol>
 <li><b>GitHub API</b>：<code>GET https://api.github.com/repos/ninjin0802/spotfy/releases/latest</code>。<code>tag_name</code>・<code>body</code>（リリースノート）・<code>.apk</code> の資産の URL と大きさを取る</li>
 <li><b>API に断られたとき</b>（IP ごとに 1 時間 60 回まで。VPN などで 403 になる）：<code>https://github.com/ninjin0802/spotfy/releases/latest</code> の転送先（<code>/tag/vX.Y.Z</code>）から版を取り、APK は <code>releases/download/vX.Y.Z/spotfy-X.Y.Z.apk</code>、リリースノートはそのタグの <code>CHANGELOG.md</code> の節から取る</li>
+<li>リリースノートは日本語と英語の両方が入っている（<code>### English</code> の前が日本語、後が英語）。お知らせには端末の言語のほうだけを、「くわしく」（<code>&lt;details&gt;</code>）の手前まで出す。2.9.1 までのノートと 2.8.0 までのアプリには、この区別がない</li>
 <li>版の比較は数字ごと（<code>2.10.0 &gt; 2.9.3</code>）</li>
 </ol>
 

@@ -8,9 +8,9 @@
 
 An unofficial Spotify player for Android and Mac. Works with a free account.
 
-<a href="https://github.com/ninjin0802/spotfy/releases/download/v2.8.0/spotfy-2.8.0.apk"><img src="docs/readme/download-android.svg" width="260" alt="Download for Android"></a>&nbsp;&nbsp;<a href="https://github.com/ninjin0802/spotfy/releases/download/v2.9.1/spotfy-mac-2.9.1.zip"><img src="docs/readme/download-mac.svg" width="260" alt="Download for Mac"></a>
+<a href="https://github.com/ninjin0802/spotfy/releases/download/v2.9.2/spotfy-2.9.2.apk"><img src="docs/readme/download-android.svg" width="260" alt="Download for Android"></a>&nbsp;&nbsp;<a href="https://github.com/ninjin0802/spotfy/releases/download/v2.9.2/spotfy-mac-2.9.2.zip"><img src="docs/readme/download-mac.svg" width="260" alt="Download for Mac"></a>
 
-[User guide](docs/manual.en.md) · [Changelog (Japanese)](CHANGELOG.md) · [All releases](https://github.com/ninjin0802/spotfy/releases)
+[User guide](docs/manual.en.md) · [Changelog](CHANGELOG.md) · [All releases](https://github.com/ninjin0802/spotfy/releases)
 
 [日本語](README.md) · **English**
 
@@ -54,7 +54,7 @@ You sign in on Spotify's own page. The app talks to Spotify directly, with no se
 
 Requires Android 8.0 or later.
 
-1. Download and open **[spotfy-2.8.0.apk](https://github.com/ninjin0802/spotfy/releases/download/v2.8.0/spotfy-2.8.0.apk)**
+1. Download and open **[spotfy-2.9.2.apk](https://github.com/ninjin0802/spotfy/releases/download/v2.9.2/spotfy-2.9.2.apk)**
 2. If asked, allow installing unknown apps, then install
 3. Open the app and sign in with your Spotify account
 
@@ -64,7 +64,7 @@ After that, the app tells you when a new version is out.
 
 Requires Apple silicon (M1 or later) and macOS 13 or later.
 
-1. Download and open **[spotfy-mac-2.9.1.zip](https://github.com/ninjin0802/spotfy/releases/download/v2.9.1/spotfy-mac-2.9.1.zip)**, then move `spotfy.app` to your Applications folder
+1. Download and open **[spotfy-mac-2.9.2.zip](https://github.com/ninjin0802/spotfy/releases/download/v2.9.2/spotfy-mac-2.9.2.zip)**, then move `spotfy.app` to your Applications folder
 2. Open `spotfy.app`. When macOS stops it, click **Done**
 3. Go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**
 4. Sign in with your Spotify account

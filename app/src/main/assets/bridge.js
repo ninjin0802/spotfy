@@ -814,6 +814,9 @@
         if (!el || adBreakActive) return;
         // 次の曲の長さがまだ分からないうちは、上げ始めるまで小さいままにする
         if (seam.fadeIn && xfSec && xfBase != null && !el.paused && !isFinite(el.duration)) { el.volume = 0; return; }
+        // 次の曲を読み込んでいるあいだ（利用者が止めたのではない）も小さいままにする。戻すと、次の見張りが来るまでの一瞬、頭が大きく鳴る
+        var pst = service('PlayerAPI').getState();
+        if (xfSec && xfBase != null && el.paused && pst && !pst.isPaused) { el.volume = SEAM_QUIET; return; }
         if (!xfSec || el.paused || !isFinite(el.duration) || el.duration < xfSec * 3) {
           seam.fadeIn = false;
           if (xfBase != null) { el.volume = xfBase; xfBase = null; }
@@ -824,8 +827,10 @@
         if (seam.fadeIn && t >= half) { seam.fadeIn = false; el.volume = xfBase; return; }
         // 2 台目でつないだ曲の始まりは、2 台目で大きくし終えているので、もう一度大きくしない
         var cur = service('PlayerAPI').getState();
-        if (!seam.fadeIn && t < half && rest >= half && seam.joined && cur && cur.item && cur.item.uri === seam.joined) { xfBase = null; return; }
-        var x = Math.max(0, Math.min(1, t / half, rest / half));
+        if (!seam.fadeIn && t < half && rest >= half && seam.joined && cur && cur.item && cur.item.uri === seam.joined) { el.volume = xfBase; xfBase = null; return; }
+        // 曲の終わりは、早めに次へ進める分（gapLatency）だけ手前で下げ切る。残りの長さだけで計算すると、大きいまま切れる
+        var early = el.duration >= 10 && pst && pst.repeat !== 2 && !(pst.restrictions && pst.restrictions.canSkipNext === false) ? gapLatency : 0;
+        var x = Math.max(0, Math.min(1, t / half, (rest - early) / half));
         // 曲の途中は触らない（音量を変えられても上書きしない）。上げ下げが終わったら元の音量に戻し、次は改めて拾う
         if (x >= 1) { seam.fadeIn = false; el.volume = xfBase; xfBase = null; return; }
         if (verbose && Math.floor(t * 2) !== xfLogged) { xfLogged = Math.floor(t * 2); vlog('xf.fade', (rest < half ? 'out' : 'in') + ' t=' + t.toFixed(1) + ' v=' + (xfBase * Math.sin(x * Math.PI / 2)).toFixed(2)); }
@@ -1046,7 +1051,7 @@
   // 1 台目の位置合わせを始めからやり直す。grace：2 台目が鳴り始めるまで、止まったと見なさない時間
   function seamRestartAlign(grace) {
     var now = Date.now();
-    seam.startAt = now; seam.seekedAt = 0; seam.seeks = 0; seam.e2Last = -1; seam.e2StillAt = now + grace; seam.elLast = -1;
+    seam.startAt = now; seam.seekedAt = 0; seam.slowLogged = false; seam.seeks = 0; seam.e2Last = -1; seam.e2StillAt = now + grace; seam.elLast = -1;
   }
   // 次の曲を読み込む 2 台目の再生器。1 台目と同じ部品で作り、鍵の仕組みだけ別に持つ
   function seamNewPlayer(tp) {
@@ -1104,11 +1109,15 @@
     var stale = function () { return gen !== seam.gen || !seam.on || seam.forUri !== curUri || seam.phase !== 'loading'; };
     var fail = function (e) {
       if (stale()) return;
+      // 再生器を作る前に失敗すると seamDrop は何も残さないので、理由をここで残す
+      if (!seam.tp) pageDebug('seamless.preload', 'failed ' + String(e && (e.message || e)));
       seamDrop('preload ' + String(e && (e.message || e)));
       seam.phase = 'failed';
     };
     seamPeekNext(lp._loadedList).then(function (next) {
-      if (!next || typeof next !== 'object' || !next.fileId || next.isAd || next.playable === false) throw new Error('no-next');
+      if (!next || typeof next !== 'object' || !next.fileId || next.isAd || next.playable === false) {
+        throw new Error('no-next' + (next && typeof next === 'object' ? ' ad=' + !!next.isAd + ' noManifest=' + !!next.noManifest + ' file=' + !!next.fileId + ' playable=' + next.playable : ' ' + typeof next));
+      }
       // Web Player が実際に次に流す曲と違うことがある（シャッフルやキューの変化）。違えば使わない
       if (seamUpcoming() !== next.uri) throw new Error('mismatch');
       return lp._getTrackPlayer().then(function (tp) {
@@ -1133,14 +1142,18 @@
       });
     }).catch(fail);
   }
-  // 次に読み込む曲。曲の終わりの行き先が中身の無い広告の枠（noManifest）のことがあり、Web Player はその枠を飛ばして次の曲へ進む。
-  // 枠の先は決まっていない（枠のあとで並びを取り直す）ので、そのときは「次へ」ボタンの行き先（次の曲）を読む
+  // 次に読み込む曲。曲の終わりの行き先が広告のときは、Web Player が持つ並び（広告も入っている）から、広告の先の曲を探して読む。
+  // 広告は 2 本以上続くことがあり、「次へ」ボタンの行き先も広告のことがある。読まずに任せると、広告のあいだ無音になる
   function seamPeekNext(list) {
     var opts = { reason: 'trackdone', listConstants: {} };
     return Promise.resolve(list.peekNext(opts)).then(function (next) {
-      if (!next || !next.isAd || !next.noManifest) return next;
-      var cur = list._currentState, skip = cur && cur.transitions && cur.transitions.skip_next;
-      return skip ? list._transitionTo(opts, skip, true) : next;
+      // 広告を流す設定なら、広告より先に次の曲を鳴らさない
+      if (!next || !next.isAd || !adBlockingEnabled()) return next;
+      var sm = list._stateMachine || {}, up = seamUpcoming();
+      var uris = (sm.states || []).map(function (x) { var t = sm.tracks[x.track]; return t && t.metadata && t.metadata.uri || ''; });
+      var at = up ? uris.indexOf(up) : -1;
+      pageDebug('seamless.preload', 'over-ad at=' + at + ' of ' + uris.map(function (u) { return u.split(':')[1] || '?'; }).join(','));
+      return at < 0 ? next : list._transitionTo(opts, { state_index: at, paused: false }, true);
     });
   }
   // Web Player が次に流す曲
@@ -1208,15 +1221,33 @@
   function seamHandoff(el) {
     var e2 = seamE2();
     if (!e2) return seamDrop('lost');
+    // 1 台目が鳴り始めないときは、理由を残す（Mac で、広告のあと止まったままになったことがある）
+    if (!seam.seekedAt && !seam.slowLogged && Date.now() - seam.startAt > 5000) {
+      seam.slowLogged = true;
+      pageDebug('seamless.handoff', 'waiting paused=' + el.paused + ' ready=' + el.readyState + ' net=' + el.networkState + ' seeking=' + el.seeking + ' ended=' + el.ended + ' t=' + el.currentTime + '/' + el.duration + ' rate=' + el.playbackRate + ' err=' + (el.error ? el.error.code : 0));
+      if (el.paused && el.readyState >= 3) Promise.resolve(el.play()).catch(function () {});
+    }
     // 位置合わせの間も、2 台目の音量がずれないよう付け直す（ずれていたらログに残す）
     if (Math.abs(e2.volume - seam.gain2) > 0.01) { pageDebug('seamless.volume', 'fixed ' + e2.volume.toFixed(2) + ' -> ' + seam.gain2.toFixed(2)); e2.volume = seam.gain2; }
+    // 1 台目が鳴り始めないまま 2 台目を片付けると無音になる。曲の終わりまで 2 台目で鳴らし、次の曲へ進める
+    // （「次へ」ボタンの操作は回数制限で断られることがあるので、Web Player が曲の終わりにするのと同じ呼び方をする）
+    var ready = !el.paused && el.readyState >= 3 && !el.seeking;
+    if (!ready && !seam.seekedAt && e2.duration - e2.currentTime < 0.5) {
+      pageDebug('seamless.handoff', 'main-dead');
+      seamFail('main-dead');
+      return void seamNext('main-dead');
+    }
     // 2 台目が止まったら（読み込みが追いつかないなど）、無音にならないようすぐ 1 台目の音を戻す
     if (seamE2Stalled(e2, SEAM_STALL_HANDOFF_MS)) { pageDebug('seamless.handoff', 'stalled'); return seamDrop(); }
-    if (Date.now() - seam.startAt > SEAM_HANDOFF_MAX_MS) {
+    if (Date.now() - seam.startAt > SEAM_HANDOFF_MAX_MS && !seam.seekedAt) {
+      if (ready) seam.startAt = Date.now();
+    } else if (Date.now() - seam.startAt > SEAM_HANDOFF_MAX_MS) {
       pageDebug('seamless.handoff', 'timeout off=' + Math.round((el.currentTime - e2.currentTime) * 1000) + 'ms');
       return seamDrop();
     }
-    if (el.paused || el.readyState < 3 || el.seeking) { seam.elLast = -1; return; }
+    // 広告のあとは、次の曲を読み込むときに消音が外れる。位置を合わせ始めるまでは消し直す（同じ曲が二重に鳴る）
+    if (!seam.seekedAt && !el.muted) el.muted = true;
+    if (!ready) { seam.elLast = -1; return; }
     if (seam.seekedAt) {
       // 音を消した要素（muted か音量 0）は、音を出し始めた瞬間に 0.5 秒ほど止まる（その分 1 台目が遅れ、聞いたばかりの音が繰り返して聞こえる）。
       // 最初のシークが済んだら、聞こえないほど小さい音で鳴らし始め、止まるのを位置合わせの間に済ませておく
@@ -1245,6 +1276,22 @@
     el.currentTime = e2.currentTime + seam.seekLead;
     seam.seekedAt = Date.now(); seam.seeks++; seam.elLast = -1;
   }
+  // Mac の WebKit では、2 台目と重なった広告が始まってすぐ長さ 0 で終わり、Web Player が先へ進まないことがある（一時停止と再生でも戻らない）。
+  // 終わったまま動かなければ、Web Player が広告の終わりにするのと同じ「次へ」を呼ぶ
+  function seamAdUnstick(el) {
+    var now = Date.now();
+    if (!el.paused || !(el.ended || el.duration === 0)) { seam.adDeadAt = 0; return; }
+    if (!seam.adDeadAt) { seam.adDeadAt = now; return; }
+    if (now - seam.adDeadAt < 1000) return;
+    seam.adDeadAt = now;
+    seamNext('unstick');
+  }
+  // Web Player が曲・広告の終わりにするのと同じやり方で、次へ進める
+  function seamNext(why) {
+    var lp = seamListPlayer();
+    if (!lp) return;
+    Promise.resolve(lp.next('trackdone')).then(function (r) { pageDebug('seamless.ad', why + ' ' + String(r)); }, function (e) { pageDebug('seamless.ad', why + ' failed ' + String(e && (e.message || e))); });
+  }
   // 曲と曲のあいだに広告が入ったら、2 台目で次の曲を鳴らしたまま待つ。やめると、広告のあとで次の曲が 1 台目で頭から鳴り直す
   // （クロスフェードで 10 秒ほど聞いた曲が、広告の数秒後に巻き戻ったように聞こえる）。
   // 広告をブロックしていないときは広告の音と重なるので、2 台目を止めて待つ。広告が終わって次の曲に戻ったら、位置合わせからやり直す
@@ -1252,9 +1299,11 @@
     var tp = seam.tp, e2 = tp && tp._player;
     if (!e2) return seamDrop('lost');
     if (ad) {
-      if (!seam.adAt) { seam.adAt = Date.now(); pageDebug('seamless.ad', 'hold phase=' + seam.phase); }
-      if (Date.now() - seam.adAt > SEAM_AD_MAX_MS) return seamDrop('ad-timeout');
+      if (!seam.adAt) { seam.adDeadAt = 0; seam.adAt = Date.now(); pageDebug('seamless.ad', 'hold phase=' + seam.phase); }
+      // 広告を裏で流しているあいだは、2 台目を曲の終わりまで鳴らし続ける（途中でやめると無音になる）
+      if (adBlockingEnabled() ? e2.duration - e2.currentTime < 0.5 : Date.now() - seam.adAt > SEAM_AD_MAX_MS) return seamDrop('ad-timeout');
       seam.phase = 'handoff'; seam.mutedMain = el;
+      seamAdUnstick(el);
       if (adBlockingEnabled()) {
         e2.volume = seam.gain2;
         if (e2.paused) Promise.resolve(tp.resume()).catch(function () {});

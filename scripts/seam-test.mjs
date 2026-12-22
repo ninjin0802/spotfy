@@ -22,6 +22,13 @@ const VOLUME = 0.8;
 //   drm: false なら、鍵の処理が重くても鳴っている要素を止めない（ほかの壊れ方だけを見る）
 //   skipAt: Web Player が次の曲へ進んでからこの ms 後に、利用者が「次へ」を押す
 //   adBefore: { index, secs }：Web Player が index の曲へ進む前に、この長さの広告を流す（並びには出てこない。曲の終わりに差し込まれる）
+//   unmuteAfterAd: true なら、広告のあとで次の曲を読み込むとき、Web Player が 1 台目の消音を外す
+//   adDies: true なら、広告が始まってすぐ長さ 0 で終わったまま、Web Player が先へ進まない（橋が「次へ」を呼ぶまで）
+//   adEvery: true なら、どの曲の前にも広告を流す（adDies は最初の 1 回だけ）。adLoadMs: 広告が鳴り始めるまで（前の曲が終わったままに見える）
+//   noSkip: true なら、「次へ」ボタンの操作が断られる（無料プランの回数切れ）
+//   stuckAfterAd: true なら、広告のあとの次の曲が、1 台目でずっと鳴り始めない（playWhenReady と使う）
+//   playWhenReady: true なら、1 台目は鳴らせるようになるまで止まったまま待つ
+//   adPeek: 'skip'・'stuck' なら、広告の前の曲で次を尋ねると、曲ではなく広告が返る。'skip' は「次へ」の行き先が次の曲、'two' はそれも広告で並びの先に次の曲があり、'stuck' は分からない（2 台目で重ねられない）
 //   adblock: false なら、設定の「広告の処理」をオフにする
 //   setupMs: 2 台目の再生器を組み立てる処理（再生要素・MediaSource を作って鍵の仕組みに付ける）の重さ。終わるとすぐ鍵の要求を作る
 //   genMs: 鍵の要求を作る処理の重さ（端末が忙しいと 0.4 秒を超える）
@@ -146,26 +153,32 @@ function run(opts = {}) {
   let index = 0, paused = W.startPausedMs > 0, trackChangedAt = 0, adFor = -1, adDone = false;
   function loadMain(i, startPaused) {
     index = i; trackChangedAt = now;
-    main.track = tracks[i].uri; main._t = 0; main.duration = NaN; main.readyState = 0; main.paused = true; main.playbackRate = 1;
+    main.track = tracks[i].uri; main.ended = false; main._t = 0; main.duration = NaN; main.readyState = 0; main.paused = true; main.playbackRate = 1;
     elements.add(main);
+    if (W.unmuteAfterAd && adDone) later(600, () => { main.muted = false; main.volume = VOLUME; });
     license(mainEme, main);
     later(W.mainLoadMs, () => {
       if (index !== i) return;
-      main.duration = tracks[i].secs; main.readyState = 4;
-      if (!startPaused && !paused) main.paused = false;
+      main.duration = tracks[i].secs; main.readyState = W.stuckAfterAd && i === 1 ? 2 : 4;
+      // 本物は、鍵が届いて鳴らせるようになってから play() する
+      const go = () => { if (index !== i || main.track !== tracks[i].uri) return; if (!main.keyReady || (W.stuckAfterAd && index === 1)) return later(TICK, go); main.readyState = 4; if (!startPaused && !paused) main.paused = false; };
+      if (W.playWhenReady) go(); else if (!startPaused && !paused) main.paused = false;
     });
   }
   function advanceTrack(i) {
     main.emit('emptied');
-    if (W.adBefore && W.adBefore.index === i && !adDone) return loadAd(i);
+    if (W.adBefore && (W.adBefore.index === i || W.adEvery) && !adDone) return loadAd(i);
     adFor = -1;
     loadMain(i, false);
+    if (W.adEvery) adDone = false;
   }
   // 広告は鍵が要らず、読み込むとすぐ鳴る。Web Player は広告のあいだ index を前の曲のままにして、次の曲を並びに出し続ける
   function loadAd(i) {
     adFor = i; adDone = true; trackChangedAt = now;
     main.track = 'spotify:ad:' + i; main._t = 0; main.duration = W.adBefore.secs; main.readyState = 4; main.keyReady = true; main.playbackRate = 1;
     main.paused = paused;
+    if (W.adDies && !(W.adEvery && i > 1)) later(10, () => { main.paused = true; main.ended = true; main.duration = 0; });
+    else if (W.adLoadMs) { main.paused = true; main.ended = true; later(W.adLoadMs, () => { if (adFor === i) { main.ended = false; main.paused = paused; } }); }
   }
   loadMain(0, paused);
   if (paused) later(W.startPausedMs, () => { paused = false; main.paused = false; });
@@ -182,8 +195,11 @@ function run(opts = {}) {
     positionAsOfTimestamp: main._t * 1000, timestamp: now, duration: (adFor >= 0 ? W.adBefore.secs : tracks[index].secs) * 1000,
   });
   const loadedList = {
-    peekNext: () => Promise.resolve(tracks[index + 1] ? { uri: tracks[index + 1].uri, fileId: 'f' + (index + 1), isAd: false, playable: true, secs: tracks[index + 1].secs } : null),
-    _currentState: {},
+    peekNext: () => Promise.resolve(W.adPeek && W.adBefore && W.adBefore.index === index + 1 && !adDone ? { uri: 'spotify:ad:' + (index + 1), isAd: true, playable: true, noManifest: true } : tracks[index + 1] ? { uri: tracks[index + 1].uri, fileId: 'f' + (index + 1), isAd: false, playable: true, secs: tracks[index + 1].secs } : null),
+    // 本物と同じく、広告を含む並びを持つ：0 = いまの曲、1・2 = 広告、3 = 次の曲。'skip' は「次へ」の行き先が次の曲、'two' はそれも広告、'stuck' は並びに次の曲が無い
+    get _stateMachine() { const st = [index, 'ad', 'ad', index + 1].slice(0, W.adPeek === 'stuck' ? 3 : 4); return { states: st.map((_, i) => ({ track: i })), tracks: st.map((t) => ({ metadata: { uri: t === 'ad' ? 'spotify:ad:x' : tracks[t] && tracks[t].uri } })) }; },
+    get _currentState() { return { transitions: { skip_next: { state_index: W.adPeek === 'skip' ? 3 : 2 } } }; },
+    _transitionTo: (opts, t) => Promise.resolve(t.state_index === 3 ? { uri: tracks[index + 1].uri, fileId: 'f' + (index + 1), isAd: false, playable: true, secs: tracks[index + 1].secs } : { uri: 'spotify:ad:x', isAd: true, playable: true, noManifest: true }),
   };
   const services = {
     PlayerAPI: {
@@ -191,10 +207,10 @@ function run(opts = {}) {
       getEvents: () => ({ addListener() {} }),
       seekTo: (ms) => { main.currentTime = ms / 1000; return Promise.resolve(); },
       // 無料プランでは広告を飛ばせない
-      skipToNext: () => { if (adFor >= 0) return Promise.reject(new Error('Restricted')); advanceTrack(index + 1); return Promise.resolve(); },
+      skipToNext: () => { if (adFor >= 0 || W.noSkip) return Promise.reject(new Error('Restricted')); advanceTrack(index + 1); return Promise.resolve(); },
       resume() { paused = false; main.paused = false; }, pause() { paused = true; main.paused = true; }, skipToPrevious() {},
     },
-    PlayerSDK: { harmony: { _streamer: { _playerPromise: Promise.resolve({ _player: main }), setMediaPlaybackQuality() {}, _listPlayer: { _loadedList: loadedList, _getTrackPlayer: () => Promise.resolve(mainTp), _preloadUpcomingTrack() {} } } } },
+    PlayerSDK: { harmony: { _streamer: { _playerPromise: Promise.resolve({ _player: main }), setMediaPlaybackQuality() {}, _listPlayer: { next: () => { advanceTrack(adFor >= 0 ? adFor : index + 1); return Promise.resolve('success'); }, _loadedList: loadedList, _getTrackPlayer: () => Promise.resolve(mainTp), _preloadUpcomingTrack() {} } } } },
     AdManagers: { audio: { enabled: true, disable() {}, enable() {}, inStreamApi: { disable() {}, enable() {} } } },
     AuthorizationAPI: { getState: () => ({}) },
     LibraryAPI: { contains: () => Promise.resolve([false]) },
@@ -245,7 +261,7 @@ function run(opts = {}) {
     const heard = [...elements].map((el) => ({ el, level: el.level() })).filter((x) => x.level > 0);
     const top = heard.sort((a, b) => b.level - a.level)[0];
     samples.push({
-      t: now, paused, ad: adFor >= 0, total: heard.reduce((s, x) => s + x.level, 0),
+      t: now, paused, mainTrack: main.track, ad: adFor >= 0, total: heard.reduce((s, x) => s + x.level, 0),
       track: top && top.el.track, pos: top && top.el._t, levels: new Map(heard.map((x) => [x.el, x.level])),
     });
   };
@@ -414,6 +430,109 @@ await test('ギャップレス：曲の終わりにページが 100ms 固まっ�
   await s.until(() => s.index === 1 && s.main._t > 20, 120);
   assert(events(s, 'seamless.start').some((l) => /late/.test(l.detail)), '合図を逃していない（固まらせる時刻がずれた）');
   assertJoined(s, 1); assertNoGap(s, 150); assertContinuous(s);
+});
+
+// クロスフェードがオンなら、広告と重ねられなかったときも、前の曲は小さくなって終わり、次の曲は小さい音から始まる
+function assertFades(s, from, to) {
+  const level = (x, uri) => Math.max(0, ...[...x.levels].filter(([el]) => (el.name === 'main' ? x.mainTrack : el.track) === uri).map(([, v]) => v));
+  const a = s.samples.map((x) => level(x, from)), b = s.samples.map((x) => level(x, to));
+  const end = a.findLastIndex((v) => v > 0), start = b.findIndex((v) => v > 0);
+  assert(a[end] <= VOLUME * 0.1, `${from} が ${a[end].toFixed(2)} の大きさのまま終わった`);
+  const loud = Math.max(...b.slice(start, start + 300 / TICK));
+  assert(loud <= VOLUME * 0.3, `${to} の始まりの 0.3 秒に ${loud.toFixed(2)} の大きさで鳴った（${at(s, s.samples[start].t)}）`);
+  assert(b.some((v) => v >= VOLUME * 0.95), `${to} が元の大きさまで上がらない`);
+  return (end - start) * TICK / 1000; // 重なった秒数
+}
+for (const xf of [3, 9, 12]) await test(`クロスフェード：次の行き先が本物の広告でも、次の曲を先読みして、設定の ${xf} 秒だけ無音なしで重ねる`, async () => {
+  const s = run({ xf, adBefore: { index: 1, secs: 30 }, adPeek: 'skip' });
+  await s.until(() => s.index === 1 && !s.onAd && s.main._t > 25, 120);
+  assertJoined(s, 1); assertNoGap(s); assertNoClick(s); assertContinuous(s);
+  const lap = assertFades(s, 'spotify:track:A', 'spotify:track:B');
+  assert(Math.abs(lap - xf) < 0.3, `重なったのが ${lap.toFixed(2)} 秒（設定は ${xf} 秒）`);
+});
+await test('クロスフェード：広告が 2 本並び、「次へ」の行き先も広告でも、その先の曲を先読みして無音なしで重ねる', async () => {
+  const s = run({ xf: 9, adBefore: { index: 1, secs: 30 }, adPeek: 'two' });
+  await s.until(() => s.index === 1 && !s.onAd && s.main._t > 25, 120);
+  assertJoined(s, 1); assertNoGap(s); assertNoClick(s); assertContinuous(s);
+  assertFades(s, 'spotify:track:A', 'spotify:track:B');
+});
+await test('ギャップレス：次の行き先が本物の広告でも、次の曲を先読みして、無音なしでつなぐ', async () => {
+  const s = run({ xf: 0, adBefore: { index: 1, secs: 30 }, adPeek: 'skip' });
+  await s.until(() => s.index === 1 && !s.onAd && s.main._t > 25, 120);
+  assertJoined(s, 1); assertNoGap(s); assertNoClick(s); assertContinuous(s);
+});
+// 本物の広告のあとで、裏で待つ 1 台目の消音が外れ、位置を合わせる前の音が二重に鳴った
+for (const mainLoadMs of [700, 710, 720, 730, 740]) await test(`広告のあとで 1 台目の消音が外れても、同じ曲を二重に鳴らさない（読み込み ${mainLoadMs}ms）`, async () => {
+  const s = run({ adBefore: { index: 1, secs: 30 }, unmuteAfterAd: true, playWhenReady: true, mainLoadMs, postSeekStallMs: 0 });
+  await s.until(() => s.index === 1 && !s.onAd && s.main._t > 25, 120);
+  assertJoined(s, 1); assertNoGap(s);
+  for (const x of s.samples) {
+    if (x.mainTrack !== 'spotify:track:B') continue;
+    const sum = [...x.levels.values()].reduce((a, b) => a + b, 0);
+    assert(sum <= VOLUME * 1.1, `${at(s, x.t)} に二重に鳴った（合計 ${sum.toFixed(2)}）`);
+  }
+});
+await test('広告をブロックしていないときは、次が本物の広告なら重ねない（次の曲を広告の前に鳴らさない）', async () => {
+  const s = run({ adBefore: { index: 1, secs: 10 }, adPeek: 'skip', adblock: false });
+  await s.until(() => s.index === 1 && !s.onAd && s.main._t > 12, 120);
+  const ad = s.samples.findIndex((x) => x.ad), b = s.samples.findIndex((x) => [...x.levels.keys()].some((el) => (el.name === 'main' ? x.mainTrack : el.track) === 'spotify:track:B'));
+  assert(b > ad, '広告の前に次の曲が鳴った');
+});
+await test('クロスフェードの途中で止めて再生し直しても、次の曲が無音のままにならない', async () => {
+  for (const ms of [500, 3000, 6000, 9000]) {
+    const s = run({ playWhenReady: true });
+    await s.until(() => events(s, 'seamless.start').length > 0, 120);
+    await s.wait(ms / 1000);
+    s.call('pause'); await s.wait(5); s.call('resume'); await s.wait(12);
+    const x = s.samples[s.samples.length - 1];
+    assert(x.total >= VOLUME * 0.95, `重なり始めて ${ms}ms で止めたあと、大きさが ${x.total.toFixed(2)} のまま`);
+  }
+});
+await test('クロスフェード：早送りしない短い曲を、終わる前に無音にしない', async () => {
+  const s = run({ xf: 2, secsList: [30, 8, 30], playWhenReady: true, mainLoadMs: 1500 });
+  await s.until(() => s.index === 1 && s.main._t > 7.2, 120);
+  const x = s.samples[s.samples.length - 1];
+  assert(x.total >= VOLUME * 0.8, `残り 0.8 秒で大きさが ${x.total.toFixed(2)}`);
+});
+// Mac で、2 台目と重なった広告が壊れて止まり、60 秒で 2 台目もやめて無音になった
+await test('重なった広告が始まってすぐ壊れて止まっても、先へ進めて、次の曲を無音なしで続ける', async () => {
+  const s = run({ xf: 9, secs: 90, adBefore: { index: 1, secs: 30 }, adPeek: 'two', playWhenReady: true, adDies: true });
+  await s.until(() => s.index === 1 && !s.onAd && s.main._t > 25, 200);
+  assertJoined(s, 1); assertNoGap(s); assertContinuous(s);
+  assert(s.samples.filter((x) => x.ad).length * TICK < 5000, '壊れた広告のまま長く待った');
+});
+// Mac で、広告のあと 1 台目が鳴り始めず、20 秒で 2 台目を片付けて無音になった
+await test('広告のあとで 1 台目が鳴り始めなくても、2 台目で次の曲を最後まで鳴らし、その次の曲へ進む', async () => {
+  const s = run({ xf: 9, secs: 60, adBefore: { index: 1, secs: 30 }, adPeek: 'two', playWhenReady: true, stuckAfterAd: true });
+  await s.until(() => s.index === 2 && s.main._t > 8, 200);
+  const from = s.samples.findIndex((x) => x.track === 'spotify:track:B'), to = s.samples.findIndex((x) => x.track === 'spotify:track:C');
+  const quiet = s.samples.slice(from, to).filter((x) => !x.total).length * TICK;
+  assert(quiet < 1000, `次の曲とその次の曲のあいだまでに ${quiet}ms 無音になった`);
+  const p2 = s.p2s[0];
+  assert(s.samples.slice(from, to).filter((x) => [...x.levels.keys()].includes(p2)).pop().pos > 58, '2 台目を曲の終わりまで鳴らしていない');
+});
+for (const [name, o] of [['曲の残りが短くても', { secsList: [60, 26, 60, 60] }], ['曲送りを断られても', { secs: 60, noSkip: true }]]) await test(`広告のあとで 1 台目が鳴り始めないとき、${name}、2 台目で終わりまで鳴らして次の曲へ進む`, async () => {
+  const s = run({ xf: 9, adBefore: { index: 1, secs: 30 }, adPeek: 'two', playWhenReady: true, stuckAfterAd: true, ...o });
+  await s.until(() => s.index === 2 && s.main._t > 8, 200);
+  const from = s.samples.findIndex((x) => x.track === 'spotify:track:B'), to = s.samples.findIndex((x) => x.track === 'spotify:track:C');
+  const quiet = s.samples.slice(from, to).filter((x) => !x.total).length * TICK;
+  assert(quiet < 1000, `${quiet}ms 無音になった`);
+});
+await test('壊れた広告を先へ進めたあと、次のつなぎ目の広告を（読み込み中に）飛ばさない', async () => {
+  const s = run({ xf: 9, secs: 60, adBefore: { index: 1, secs: 30 }, adEvery: true, adDies: true, adLoadMs: 600, playWhenReady: true });
+  await s.until(() => s.index === 2 && !s.onAd && s.main._t > 25, 300);
+  const n = events(s, 'seamless.ad').filter((l) => /unstick/.test(l.detail)).length;
+  assert(n === 1, `「次へ」を ${n} 回呼んだ（1 回のはず）`);
+});
+await test('広告をブロックしていないときも、壊れた広告を先へ進める', async () => {
+  const s = run({ xf: 9, secs: 60, adBefore: { index: 1, secs: 30 }, adDies: true, adblock: false, playWhenReady: true });
+  await s.until(() => s.index === 1 && !s.onAd && s.main._t > 25, 100);
+});
+// 読み込みにかかる時間によって、見張り（0.1 秒ごと）が来る前に鳴り始めるので、ずらして確かめる
+for (const mainLoadMs of [700, 730, 760, 790]) await test(`クロスフェード：広告と重ねられなくても、前の曲はフェードアウト、次の曲はフェードインする（読み込み ${mainLoadMs}ms）`, async () => {
+  const s = run({ adBefore: { index: 1, secs: 30 }, adPeek: 'stuck', playWhenReady: true, mainLoadMs });
+  await s.until(() => s.index === 1 && !s.onAd && s.main._t > 12, 120);
+  assertFades(s, 'spotify:track:A', 'spotify:track:B');
 });
 
 await test('クロスフェード：2 台目の鳴り始めが 0.5 秒遅れても、やめずに重ねてつなぐ', async () => {

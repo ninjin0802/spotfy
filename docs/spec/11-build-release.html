@@ -31,7 +31,7 @@
 <li>版の番号はルートの <code>VERSION</code>（<code>メジャー.マイナー.パッチ</code>）だけに書く</li>
 <li><code>versionName</code> はこの値、<code>versionCode</code> は <code>メジャー × 10000 + マイナー × 100 + パッチ</code>（2.4.2 → 20402）</li>
 <li>不具合の修正はパッチ、機能の追加はマイナーを上げる</li>
-<li><code>CHANGELOG.md</code> の先頭に <code>## &lt;版&gt;</code> の節を書く。リリースノートとアプリ内のお知らせに使う</li>
+<li><code>CHANGELOG.md</code> の先頭に <code>## &lt;版&gt;</code> の節を書く。リリースノートとアプリ内のお知らせに使う。日本語の見出し → <code>### English</code> と英語の見出し（<code>#### 🐛 Fixed</code> など）→「くわしく」の順。英語が無い・項目の数が日本語と違うときは、CI と <code>release.sh</code> が止まる（<code>scripts/release-notes.sh</code>）</li>
 </ul>
 
 <h2>11.3 署名</h2>
@@ -62,7 +62,7 @@
 <ol>
 <li><code>VERSION</code>・<code>CHANGELOG.md</code>・README（日本語と英語）のダウンロードのリンク（出すほうだけ）を更新して PR → CI → main にマージ</li>
 <li>main の最新で <code>scripts/release.sh</code> を実行する</li>
-<li>スクリプトは次のどれかなら止まる：同じ版のタグがある、コミットしていない変更がある、main の最新でない、CHANGELOG に節がない、README のリンクが出す版でない</li>
+<li>スクリプトは次のどれかなら止まる：同じ版のタグがある、コミットしていない変更がある、main の最新でない、CHANGELOG に節がない・日本語と英語が揃っていない、README のリンクが出す版でない</li>
 <li>スモークテストを実行する（急ぐときは <code>SKIP_SMOKE=1</code>）</li>
 <li>署名付きでビルドし、<code>build/spotfy-&lt;版&gt;.apk</code> を作る</li>
 <li><code>v&lt;版&gt;</code> のタグを付けて push し、GitHub Releases に APK とその版の節を上げる</li>
