@@ -8,6 +8,7 @@ Spotify Web Player を見えない WebView で動かし、画面は Jetpack Comp
 - `app/src/main/assets/bridge.js`：Web Player の中で動く橋。データの取得、再生の操作、広告の処理、クロスフェード・ギャップレス（2 台目の再生器でつなぐ）。Kotlin とは `__mb.call` / `__native.send` でやりとりする
 - `app/src/main/java/com/ninjin/spotifyweb/`：Kotlin 側。`Bridge.kt`（橋の呼び出し）、`MainActivity.kt`、`PlaybackService.kt`（バックグラウンド再生）、画面（`*Screen.kt`・`Player.kt` など）
 - `scripts/`：テスト（`ad-test.mjs`・`seam-test.mjs`・`smoke-test.sh`）とリリース（`release.sh`）
+- `scripts/dev <コマンド>`：サーバーで、コマンドを Docker の中で動かす。ふだんの開発はここで行い、Mac 版を直すときだけ Mac に取得する（仕様 11.1）
 - `mac/`：Mac 版（Rust・gpui の画面と、見えない WKWebView）。`bridge.js`・`polyfill.js` は Android と同じものを使い、連絡口は `mac/src/shim.js`。仕様は `docs/spec/13-mac-host.html`
 - 版の番号は `VERSION` だけで決める。変更履歴は `CHANGELOG.md`
 
