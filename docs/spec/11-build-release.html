@@ -30,9 +30,9 @@
 <p>ふだんは Linux のサーバーにリポジトリを置き、コマンドを Docker の中で動かします（<code>scripts/dev ./gradlew assembleRelease</code>、<code>scripts/dev node scripts/seam-test.mjs</code> など）。イメージは <code>docker/Dockerfile</code>（JDK 17・Node.js・git・gh）。</p>
 <ul>
 <li>Android SDK（<code>ANDROID_HOME</code>、無ければ <code>~/Android/Sdk</code>）はサーバーのものを使う。足りない部品は、ライセンスに同意済みならビルドのときに入る</li>
-<li>署名の鍵（<code>~/.config/spotfy</code>）は読むだけで渡す。イメージには入れない</li>
-<li>リリースは <code>GH_TOKEN="$(gh auth token)" SKIP_SMOKE=1 scripts/dev scripts/release.sh</code>。Docker にエミュレーターは無いので、スモークテストは CI の結果で確かめる</li>
-<li>Mac 版は macOS でだけビルドできる。直すときだけ Mac に取得し、終わったら消す。<code>mac/tests/shim-test.mjs</code> はサーバーでも動く</li>
+<li>署名の鍵（<code>~/.config/spotfy</code>）は読むだけで渡す。イメージには入れない。鍵の本体（<code>storeFile</code>）もこのフォルダに置く</li>
+<li>リリースは <code>GH_TOKEN="$(gh auth token)" SKIP_SMOKE=1 scripts/dev scripts/release.sh</code>。Docker にエミュレーターは無いので、スモークテストは CI の結果で確かめる。git の名前とメールは、リポジトリの設定（<code>git config --local</code>）に入れておく</li>
+<li>Mac 版は macOS でだけビルドできる。直すときだけ Mac に取得し、終わったら消す。Android 版と一緒に出すときは、サーバーでリリースしたあと、Mac で同じ版の <code>scripts/mac-app.sh</code> を動かし、<code>gh release upload v&lt;版&gt; build/spotfy-mac-&lt;版&gt;.zip</code> で足す。<code>mac/tests/shim-test.mjs</code> はサーバーでも動く</li>
 </ul>
 
 <h2>11.2 バージョン管理</h2>

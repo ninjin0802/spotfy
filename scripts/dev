@@ -3,6 +3,8 @@
 # 使い方: scripts/dev ./gradlew assembleRelease
 #   Android SDK（ANDROID_HOME、無ければ ~/Android/Sdk）と署名の鍵（~/.config/spotfy、あれば読むだけ）はサーバーのものを渡す。
 #   GitHub に触るコマンドは GH_TOKEN="$(gh auth token)" を付けて呼ぶ。
+#   渡す環境変数は GH_TOKEN・SKIP_SMOKE・MAC・BRIDGE だけ。ほかは scripts/dev env 名前=値 <コマンド> で渡す。
+# shortcut: Gradle を同時に 2 つ動かすと、ロックの譲り合いがコンテナをまたげず片方が待たされる。並べて使うなら --network host を付ける
 set -euo pipefail
 (( $# )) || { echo "使い方: scripts/dev <コマンド>" >&2; exit 1; }
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -13,12 +15,15 @@ cache=$HOME/.cache/spotfy-dev
 mkdir -p "$cache"
 
 docker=(docker)
-docker info >/dev/null 2>&1 || docker=(sudo --preserve-env=GH_TOKEN,SKIP_SMOKE docker)
+docker info >/dev/null 2>&1 || docker=(sudo --preserve-env=GH_TOKEN,SKIP_SMOKE,MAC,BRIDGE docker)
 out=$("${docker[@]}" build -q -t spotfy-dev "$root/docker" 2>&1) || { echo "$out" >&2; exit 1; }
 
 args=(--rm --init -i --user "$(id -u):$(id -g)" -w "$root" -v "$root:$root" -v "$sdk:$sdk" -v "$cache:$cache"
   -e HOME="$cache" -e GRADLE_USER_HOME="$cache/gradle" -e ANDROID_USER_HOME="$cache/android" -e ANDROID_HOME="$sdk"
-  -e SPOTFY_KEYSTORE_PROPERTIES="$keys/keystore.properties" -e GH_TOKEN -e SKIP_SMOKE)
+  -e SPOTFY_KEYSTORE_PROPERTIES="$keys/keystore.properties" -e GH_TOKEN -e SKIP_SMOKE -e MAC -e BRIDGE)
+# worktree の .git は元のリポジトリを指すので、そこも渡す
+gitdir=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)
+[[ "$gitdir" == "$root"/* ]] || args+=(-v "$gitdir:$gitdir")
 [[ -d "$keys" ]] && args+=(-v "$keys:$keys:ro")
 [[ -t 0 && -t 1 ]] && args+=(-t)
 exec "${docker[@]}" run "${args[@]}" spotfy-dev "$@"
